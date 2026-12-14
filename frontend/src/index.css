@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brand-50: #ecfdf3;
+  --color-brand-100: #d1fadf;
+  --color-brand-500: #12a05c;
+  --color-brand-600: #0f7a4a;
+  --color-brand-700: #0b5e39;
+}
+
+@keyframes flash-in {
+  from { background-color: rgb(18 160 92 / 0.18); }
+  to { background-color: transparent; }
+}
+.flash-in { animation: flash-in 2.4s ease-out; }
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(18 160 92 / 0.5); }
+  100% { box-shadow: 0 0 0 18px rgb(18 160 92 / 0); }
+}
+.pulse-ring { animation: pulse-ring 1.4s ease-out infinite; }
+
+html { color-scheme: light dark; }
+body { @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100; }

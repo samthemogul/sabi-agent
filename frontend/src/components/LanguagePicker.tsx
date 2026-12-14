@@ -1,0 +1,24 @@
+import { LANGUAGES, type LanguageCode } from '../lib/languages'
+
+export function LanguagePicker({ value, onChange }: { value: LanguageCode; onChange: (c: LanguageCode) => void }) {
+  return (
+    <label className="relative">
+      <span className="sr-only">Language</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as LanguageCode)}
+        className="appearance-none rounded-full border border-stone-200 bg-white py-1.5 pl-3 pr-8 text-sm font-medium outline-none hover:border-stone-300 focus:border-brand-500 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
+      >
+        {LANGUAGES.map((l) => (
+          <option key={l.code} value={l.code}>
+            {l.code === 'auto' ? '🌍 Auto-detect' : l.label}
+            {l.voice ? '' : ' (text)'}
+          </option>
+        ))}
+      </select>
+      <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-stone-400" fill="currentColor">
+        <path d="M5.5 7.5l4.5 4.5 4.5-4.5" />
+      </svg>
+    </label>
+  )
+}

@@ -1,0 +1,67 @@
+import { useRef, useState, type KeyboardEvent } from 'react'
+import type { SabiChat } from '../lib/useSabiChat'
+import { VoiceBar } from './VoiceBar'
+
+export function Composer({ chat }: { chat: SabiChat }) {
+  const [text, setText] = useState('')
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const voice = chat.mode === 'voice'
+
+  function submit() {
+    if (!text.trim()) return
+    chat.send(text)
+    setText('')
+    requestAnimationFrame(() => {
+      if (ref.current) ref.current.style.height = 'auto'
+    })
+  }
+
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      submit()
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {voice && <VoiceBar chat={chat} />}
+      <div className="flex items-end gap-2 rounded-[28px] border border-stone-200 bg-white p-2 pl-5 shadow-lg shadow-stone-900/5 focus-within:border-brand-500/60 dark:border-stone-800 dark:bg-stone-900">
+        <textarea
+          ref={ref}
+          rows={1}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            e.target.style.height = 'auto'
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`
+          }}
+          onKeyDown={onKey}
+          placeholder={voice ? 'You fit type too…' : 'Ask Sabi anything…'}
+          aria-label="Message Sabi"
+          className="max-h-40 flex-1 resize-none bg-transparent py-2.5 text-[15px] outline-none placeholder:text-stone-400"
+        />
+        {text.trim() ? (
+          <button onClick={submit} aria-label="Send" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700">
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        ) : (
+          !voice && (
+            <button
+              onClick={chat.startVoice}
+              aria-label="Talk to Sabi"
+              className="grid size-11 shrink-0 place-items-center rounded-full bg-stone-900 text-white transition hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200"
+            >
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+            </button>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
