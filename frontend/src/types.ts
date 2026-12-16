@@ -1,50 +1,44 @@
+// Shapes of the documents under users/{uid}/... in Firestore (timestamps converted to ISO strings).
+
 export type OrderStatus = 'pending' | 'preparing' | 'delivered' | 'cancelled'
 
 export interface Order {
-  id: number
+  id: string
   items: { name: string; quantity: number }[]
-  customer_name: string | null
-  delivery_address: string | null
-  delivery_time: string | null
+  customerName: string | null
+  deliveryAddress: string | null
+  deliveryTime: string | null
   status: OrderStatus
-  is_example: boolean
-  created_at: string
-  updated_at: string
+  chatId?: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 export interface Note {
-  id: number
+  id: string
   text: string
-  remind_at: string | null
-  is_example: boolean
-  created_at: string
+  remindAt: string | null
+  done?: boolean
+  createdAt: string
 }
 
 export interface Application {
-  id: number
+  id: string
   company: string
   role: string
   status: string
-  is_example: boolean
-  created_at: string
-  updated_at: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface Activity {
-  id: number
+  id: string
   tool: string
-  source: 'mcp' | 'webhook' | 'rest' | 'dashboard'
-  input_summary: string
+  source: 'mcp' | 'webhook' | 'app'
+  inputSummary: string
   success: boolean
   error: string | null
   result: Record<string, unknown> | null
-  duration_ms: number | null
-  created_at: string
-}
-
-export interface DashboardState {
-  orders: Order[]
-  notes: Note[]
-  applications: Application[]
-  activity: Activity[]
+  durationMs: number | null
+  createdAt: string
 }

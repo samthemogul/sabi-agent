@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { isRecent, timeAgo } from '../format'
 import type { Order, OrderStatus } from '../types'
-import { Empty, ExampleBadge, Panel } from './Panel'
+import { Empty, Panel } from './Panel'
 
 const FLOW: OrderStatus[] = ['pending', 'preparing', 'delivered']
 
@@ -48,21 +48,20 @@ function OrderCard({ order, onChange }: { order: Order; onChange: () => void }) 
   }
 
   return (
-    <li className={`rounded-xl border border-stone-200 p-3 dark:border-stone-800 ${isRecent(order.created_at) ? 'flash-in' : ''}`}>
+    <li className={`rounded-xl border border-stone-200 p-3 dark:border-stone-800 ${isRecent(order.createdAt) ? 'flash-in' : ''}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium leading-snug">
             {order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}
           </p>
           <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
-            {[order.customer_name, order.delivery_address && `📍 ${order.delivery_address}`, order.delivery_time && `🕖 ${order.delivery_time}`]
+            {[order.customerName, order.deliveryAddress && `📍 ${order.deliveryAddress}`, order.deliveryTime && `🕖 ${order.deliveryTime}`]
               .filter(Boolean)
               .join(' · ') || 'No delivery details'}
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="text-xs text-stone-400">#{order.id} · {timeAgo(order.created_at)}</span>
-          {order.is_example && <ExampleBadge />}
+          <span className="text-xs text-stone-400">{timeAgo(order.createdAt)}</span>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Order status">

@@ -1,116 +1,94 @@
-"""Sabi backend: dashboard REST API + ElevenLabs webhook tools + MCP server.
+"""Sabi backend: app API + ElevenLabs webhook tools + MCP server, on Firestore.
 
 Routes
-  GET  /health
-  GET  /api/state                     everything the dashboard needs in one poll
-  GET  /api/orders | /api/notes | /api/applications | /api/activity
-  PATCH /api/orders/{id}              change order status from the dashboard
-  POST /api/examples/clear            remove seeded example rows
-  POST /tools/{tool_name}             ElevenLabs "server tool" webhooks (JSON body = tool args)
-  *    /mcp                           MCP streamable HTTP endpoint (same tools)
+  GET   /health
+  GET   /api/me                       profile (creates it on first sign-in)        [Firebase ID token]
+  POST  /api/sessions                 mint a session token for one conversation   [Firebase ID token]
+  PATCH /api/orders/{id}              change order status from the app            [Firebase ID token]
+  GET   /tools                        tool catalogue (schemas)
+  POST  /tools/{tool_name}            ElevenLabs server-tool webhooks             [X-Sabi-Secret + X-Sabi-Session]
+  *     /mcp                          MCP streamable HTTP (same tools)             [X-Sabi-Secret + session as Bearer]
+
+App *reads* (orders, notes, activity...) don't go through this API at all: the browser subscribes
+to Firestore directly under security rules (firestore.rules), so there is no polling load here.
 """
 
 from __future__ import annotations
 
-import os
-import secrets
+import logging
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from dotenv import load_dotenv
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BaseModel, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-load_dotenv()
+import tools
+from auth import AuthError, User, authenticate_tool_call, current_user, mint_session
+from config import settings
+from mcp_server import current_session, mcp
+from store import UserStore
 
-from fastapi import Body, FastAPI, Header, HTTPException  # noqa: E402
-from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from mcp.server.transport_security import TransportSecuritySettings  # noqa: E402
-from pydantic import BaseModel  # noqa: E402
-from starlette.types import ASGIApp, Receive, Scope, Send  # noqa: E402
+log = logging.getLogger("sabi")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
-import tools  # noqa: E402
-from db import init_db  # noqa: E402
-from mcp_server import mcp  # noqa: E402
-
-TOOL_SECRET = os.getenv("TOOL_SECRET", "")
-
-init_db()
-if os.getenv("SEED_EXAMPLES", "true").lower() == "true":
-    tools.seed_examples()
-
-# Public server behind a platform proxy, so Host-header pinning is off; auth is TOOL_SECRET.
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",
     stateless_http=True,
     json_response=True,
+    # Public server behind a platform proxy, so Host-header pinning is off; auth is secret + session.
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    log.info("Sabi API starting (project=%s, emulators=%s)", settings.firebase_project_id, settings.using_emulators)
     async with mcp.session_manager.run():
         yield
+    await tools._http.aclose()  # noqa: SLF001
 
 
-app = FastAPI(title="Sabi API", version="1.0.0", lifespan=lifespan)
-
-origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Sabi API", version="2.0.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
 
-def _check_secret(provided: str | None) -> None:
-    if TOOL_SECRET and not (provided and secrets.compare_digest(provided, TOOL_SECRET)):
-        raise HTTPException(status_code=401, detail="Invalid or missing tool secret")
+@app.exception_handler(Exception)
+async def unhandled(request: Request, exc: Exception):
+    ref = uuid.uuid4().hex[:8]
+    log.exception("unhandled error ref=%s path=%s", ref, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": f"Internal error (ref {ref})"})
 
 
-# ---------------------------------------------------------------- dashboard
+# ---------------------------------------------------------------- app API
 
 
 @app.get("/health")
-def health() -> dict[str, Any]:
-    return {"ok": True, "email_configured": bool(os.getenv("RESEND_API_KEY") or os.getenv("SMTP_HOST"))}
+async def health() -> dict[str, Any]:
+    return {"ok": True, "email_configured": bool(settings.resend_api_key or settings.smtp_host),
+            "emulators": settings.using_emulators}
 
 
-@app.get("/api/state")
-def state() -> dict[str, Any]:
-    return {
-        "orders": tools.list_orders(tools.ListOrdersInput())["orders"],
-        "notes": tools.list_notes(tools.EmptyInput())["notes"],
-        "applications": _applications(),
-        "activity": tools.get_activity_log(tools.EmptyInput())["activity"],
-    }
+@app.get("/api/me")
+async def me(user: User = Depends(current_user)) -> dict[str, Any]:
+    profile = await UserStore(user.uid).ensure_profile(user.email, user.name)
+    return {"uid": user.uid, "email": user.email, "displayName": profile.get("displayName") or user.name,
+            "preferredLanguage": profile.get("preferredLanguage", "auto")}
 
 
-@app.get("/api/orders")
-def orders(status: str | None = None) -> list[dict[str, Any]]:
-    return tools.list_orders(tools.ListOrdersInput(status=status))["orders"]
+class SessionRequest(BaseModel):
+    chat_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-@app.get("/api/notes")
-def notes() -> list[dict[str, Any]]:
-    return tools.list_notes(tools.EmptyInput())["notes"]
-
-
-def _applications() -> list[dict[str, Any]]:
-    from db import connect, row_to_dict
-
-    with connect() as conn:
-        return [row_to_dict(r) for r in conn.execute("SELECT * FROM applications ORDER BY id DESC").fetchall()]
-
-
-@app.get("/api/applications")
-def applications() -> list[dict[str, Any]]:
-    return _applications()
-
-
-@app.get("/api/activity")
-def activity() -> list[dict[str, Any]]:
-    return tools.get_activity_log(tools.EmptyInput())["activity"]
+@app.post("/api/sessions")
+async def create_session(body: SessionRequest, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Token for one ElevenLabs conversation; the app passes it as `secret__session_token`."""
+    token, sess = mint_session(user.uid, body.chat_id)
+    return {"session_token": token, "expires_at": sess.exp}
 
 
 class StatusUpdate(BaseModel):
@@ -118,44 +96,47 @@ class StatusUpdate(BaseModel):
 
 
 @app.patch("/api/orders/{order_id}")
-def update_order(order_id: int, body: StatusUpdate) -> dict[str, Any]:
+async def update_order(order_id: str, body: StatusUpdate, user: User = Depends(current_user)) -> dict[str, Any]:
+    store = UserStore(user.uid)
+    entry = {"tool": "update_order_status", "source": "app",
+             "inputSummary": f'{{"order_id": "{order_id}", "status": "{body.status}"}}'}
     try:
-        order = tools.set_order_status(order_id, body.status)
+        order = await tools.set_order_status(store, order_id, body.status)
     except tools.ToolError as exc:
-        tools.log_activity("update_order_status", "dashboard", {"order_id": order_id, "status": body.status},
-                           False, str(exc))
+        await store.log_activity({**entry, "success": False, "error": str(exc)})
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    tools.log_activity("update_order_status", "dashboard", {"order_id": order_id, "status": body.status}, True)
+    await store.log_activity({**entry, "success": True})
     return order
-
-
-@app.post("/api/examples/clear")
-def clear_examples() -> dict[str, bool]:
-    tools.clear_examples()
-    return {"ok": True}
 
 
 # ---------------------------------------------------------------- agent tools (webhooks)
 
 
 @app.get("/tools")
-def list_tools() -> list[dict[str, Any]]:
-    return [
-        {"name": name, "description": desc, "input_schema": model.model_json_schema()}
-        for name, (model, _, desc) in tools.TOOLS.items()
-    ]
+async def list_tools() -> list[dict[str, Any]]:
+    return [{"name": n, "description": d, "input_schema": m.model_json_schema()} for n, (m, _, d) in tools.TOOLS.items()]
 
 
 @app.post("/tools/{tool_name}")
-def call_tool(
+async def call_tool(
     tool_name: str,
     args: dict[str, Any] | None = Body(default=None),
     x_sabi_secret: str | None = Header(default=None),
+    x_sabi_session: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """ElevenLabs server-tool webhook. Always 200 so the agent can read and voice the error."""
-    _check_secret(x_sabi_secret)
+    """ElevenLabs server-tool webhook.
+
+    Auth failures are 401s (nothing logged to a user we can't identify). Tool failures are 200 with
+    ok=false so the agent can read the reason out loud instead of getting an opaque HTTP error.
+    """
     try:
-        return {"ok": True, "result": tools.run_tool(tool_name, args, "webhook")}
+        sess = authenticate_tool_call(x_sabi_secret, x_sabi_session)
+    except AuthError as exc:
+        log.warning("tool auth rejected tool=%s reason=%s", tool_name, exc)
+        raise HTTPException(status_code=401, detail="Unauthorized tool call") from exc
+    try:
+        result = await tools.run_tool(UserStore(sess.uid), tool_name, args, "webhook", {"chat_id": sess.chat_id})
+        return {"ok": True, "result": result}
     except tools.ToolError as exc:
         return {"ok": False, "error": str(exc)}
 
@@ -164,21 +145,29 @@ def call_tool(
 
 
 class _MCPAuth:
-    """Optional bearer/secret check in front of the MCP app."""
+    """Secret + session check in front of the MCP app; puts the session in a contextvar for the tools."""
 
     def __init__(self, inner: ASGIApp) -> None:
         self.inner = inner
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if TOOL_SECRET and scope["type"] == "http":
-            headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
-            token = headers.get("x-sabi-secret") or headers.get("authorization", "").removeprefix("Bearer ").strip()
-            if not secrets.compare_digest(token, TOOL_SECRET):
-                await send({"type": "http.response.start", "status": 401,
-                            "headers": [(b"content-type", b"application/json")]})
-                await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
-                return
-        await self.inner(scope, receive, send)
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        bearer = headers.get("authorization", "")
+        session_token = headers.get("x-sabi-session") or (bearer[7:].strip() if bearer.lower().startswith("bearer ") else None)
+        try:
+            sess = authenticate_tool_call(headers.get("x-sabi-secret"), session_token)
+        except AuthError:
+            await send({"type": "http.response.start", "status": 401, "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
+            return
+        token = current_session.set(sess)
+        try:
+            await self.inner(scope, receive, send)
+        finally:
+            current_session.reset(token)
 
 
 # Mounted last at the root so the explicit routes above win; the MCP app only answers /mcp.

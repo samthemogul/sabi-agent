@@ -17,11 +17,3 @@ export function Panel({ title, count, hint, children }: { title: string; count: 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="px-2 py-8 text-center text-sm text-stone-400">{children}</p>
 }
-
-export function ExampleBadge() {
-  return (
-    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-      Example
-    </span>
-  )
-}

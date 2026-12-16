@@ -1,6 +1,6 @@
 import { isRecent } from '../format'
 import type { Application } from '../types'
-import { Empty, ExampleBadge, Panel } from './Panel'
+import { Empty, Panel } from './Panel'
 
 function statusStyle(status: string): string {
   const s = status.toLowerCase()
@@ -26,10 +26,10 @@ export function Applications({ applications }: { applications: Application[] }) 
           </thead>
           <tbody>
             {applications.map((a) => (
-              <tr key={a.id} className={`border-t border-stone-100 dark:border-stone-800 ${isRecent(a.updated_at) ? 'flash-in' : ''}`}>
+              <tr key={a.id} className={`border-t border-stone-100 dark:border-stone-800 ${isRecent(a.updatedAt) ? 'flash-in' : ''}`}>
                 <td className="px-2 py-2.5">
                   <div className="flex items-center gap-2 font-medium">
-                    {a.company} {a.is_example && <ExampleBadge />}
+                    {a.company}
                   </div>
                   <div className="text-xs text-stone-500 dark:text-stone-400">{a.role}</div>
                 </td>
@@ -37,7 +37,7 @@ export function Applications({ applications }: { applications: Application[] }) 
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusStyle(a.status)}`}>{a.status}</span>
                 </td>
                 <td className="whitespace-nowrap px-2 py-2.5 text-right text-xs text-stone-500 dark:text-stone-400">
-                  {new Date(a.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                  {new Date(a.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                 </td>
               </tr>
             ))}

@@ -1,0 +1,74 @@
+{
+  "users": 50,
+  "duration_s": 31.4,
+  "think_s": 1.0,
+  "host": "http://localhost:8100",
+  "endpoints": {
+    "/tools/create_order": {
+      "requests": 597,
+      "rps": 19.0,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 5.5,
+      "p95_ms": 10.6,
+      "p99_ms": 33.2,
+      "max_ms": 56.8,
+      "mean_ms": 6.4
+    },
+    "/tools/save_note": {
+      "requests": 343,
+      "rps": 10.9,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 5.6,
+      "p95_ms": 10.4,
+      "p99_ms": 22.0,
+      "max_ms": 38.5,
+      "mean_ms": 6.2
+    },
+    "/tools/list_orders": {
+      "requests": 233,
+      "rps": 7.4,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 8.5,
+      "p95_ms": 14.9,
+      "p99_ms": 21.3,
+      "max_ms": 32.5,
+      "mean_ms": 9.0
+    },
+    "/api/state": {
+      "requests": 228,
+      "rps": 7.3,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 9.5,
+      "p95_ms": 17.2,
+      "p99_ms": 36.2,
+      "max_ms": 47.2,
+      "mean_ms": 10.6
+    },
+    "/tools/track_application": {
+      "requests": 88,
+      "rps": 2.8,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 5.5,
+      "p95_ms": 9.6,
+      "p99_ms": 34.7,
+      "max_ms": 34.7,
+      "mean_ms": 6.2
+    },
+    "ALL": {
+      "requests": 1489,
+      "rps": 47.4,
+      "errors": 0,
+      "error_rate": 0.0,
+      "p50_ms": 6.3,
+      "p95_ms": 13.5,
+      "p99_ms": 29.6,
+      "max_ms": 56.8,
+      "mean_ms": 7.4
+    }
+  }
+}

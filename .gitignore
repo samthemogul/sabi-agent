@@ -8,3 +8,7 @@ node_modules/
 dist/
 .DS_Store
 .vercel
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-service-account*.json

@@ -5,14 +5,13 @@ import { Empty, Panel } from './Panel'
 const SOURCE_LABEL: Record<Activity['source'], string> = {
   mcp: 'MCP',
   webhook: 'Webhook',
-  rest: 'REST',
-  dashboard: 'Dashboard',
+  app: 'App',
 }
 
 export function ActivityLog({ activity }: { activity: Activity[] }) {
-  const agentCalls = activity.filter((a) => a.source !== 'dashboard')
-  const timed = agentCalls.filter((a) => a.duration_ms != null)
-  const avg = timed.length ? timed.reduce((s, a) => s + (a.duration_ms ?? 0), 0) / timed.length : null
+  const agentCalls = activity.filter((a) => a.source !== 'app')
+  const timed = agentCalls.filter((a) => a.durationMs != null)
+  const avg = timed.length ? timed.reduce((s, a) => s + (a.durationMs ?? 0), 0) / timed.length : null
 
   return (
     <Panel
@@ -27,7 +26,7 @@ export function ActivityLog({ activity }: { activity: Activity[] }) {
           {activity.map((a) => (
             <li
               key={a.id}
-              className={`rounded-lg px-2 py-1.5 ${isRecent(a.created_at) ? 'flash-in' : ''} ${
+              className={`rounded-lg px-2 py-1.5 ${isRecent(a.createdAt) ? 'flash-in' : ''} ${
                 a.success ? '' : 'bg-red-50 dark:bg-red-950/40'
               }`}
             >
@@ -40,11 +39,11 @@ export function ActivityLog({ activity }: { activity: Activity[] }) {
                   {SOURCE_LABEL[a.source] ?? a.source}
                 </span>
                 <span className="ml-auto shrink-0 text-stone-400">
-                  {new Date(a.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                  {a.duration_ms != null && ` · ${a.duration_ms.toFixed(0)}ms`}
+                  {new Date(a.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  {a.durationMs != null && ` · ${a.durationMs.toFixed(0)}ms`}
                 </span>
               </div>
-              <p className="mt-0.5 break-all pl-5 text-stone-500 dark:text-stone-400">{a.input_summary}</p>
+              <p className="mt-0.5 break-all pl-5 text-stone-500 dark:text-stone-400">{a.inputSummary}</p>
               {a.error && <p className="mt-0.5 pl-5 text-red-600 dark:text-red-400">{a.error}</p>}
             </li>
           ))}

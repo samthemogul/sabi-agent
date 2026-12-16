@@ -1,6 +1,6 @@
 import { formatDateTime, isRecent, timeAgo } from '../format'
 import type { Note } from '../types'
-import { Empty, ExampleBadge, Panel } from './Panel'
+import { Empty, Panel } from './Panel'
 
 export function Notes({ notes }: { notes: Note[] }) {
   return (
@@ -10,18 +10,17 @@ export function Notes({ notes }: { notes: Note[] }) {
       ) : (
         <ul className="space-y-2">
           {notes.map((n) => (
-            <li key={n.id} className={`rounded-xl border border-stone-200 p-3 dark:border-stone-800 ${isRecent(n.created_at) ? 'flash-in' : ''}`}>
+            <li key={n.id} className={`rounded-xl border border-stone-200 p-3 dark:border-stone-800 ${isRecent(n.createdAt) ? 'flash-in' : ''}`}>
               <div className="flex items-start justify-between gap-2">
                 <p className="leading-snug">{n.text}</p>
-                {n.is_example && <ExampleBadge />}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-                {n.remind_at && (
+                {n.remindAt && (
                   <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-800 dark:bg-violet-900/40 dark:text-violet-300">
-                    ⏰ {formatDateTime(n.remind_at)}
+                    ⏰ {formatDateTime(n.remindAt)}
                   </span>
                 )}
-                <span>saved {timeAgo(n.created_at)}</span>
+                <span>saved {timeAgo(n.createdAt)}</span>
               </div>
             </li>
           ))}

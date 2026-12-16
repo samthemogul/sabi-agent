@@ -1,8 +1,9 @@
 import { useConversation } from '@elevenlabs/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { API_URL } from '../api'
-import type { Activity } from '../types'
-import { languageByCode, type LanguageCode } from './languages'
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore'
+import { api } from '../api'
+import { db } from './firebase'
+import { languageByCode, voiceGreeting, type LanguageCode } from './languages'
 
 export const AGENT_ID = (import.meta.env.VITE_ELEVENLABS_AGENT_ID as string | undefined) || undefined
 
@@ -13,17 +14,29 @@ export type ChatItem =
 
 export type Mode = 'idle' | 'text' | 'voice'
 
-const STORAGE_KEY = 'sabi.chat.v1'
 const uid = () => Math.random().toString(36).slice(2, 10)
+const newChatId = () => crypto.randomUUID().replace(/-/g, '')
 
-function loadStored(): { items: ChatItem[]; language: LanguageCode } {
+interface Stored {
+  items: ChatItem[]
+  language: LanguageCode
+  chatId: string
+}
+
+// Per-account key so two people sharing a phone never see each other's chat.
+const storageKey = (userId: string) => `sabi.chat.v2.${userId}`
+
+function loadStored(userId: string): Stored {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw)
+    const raw = localStorage.getItem(storageKey(userId))
+    if (raw) {
+      const s = JSON.parse(raw) as Partial<Stored>
+      return { items: s.items ?? [], language: s.language ?? 'auto', chatId: s.chatId ?? newChatId() }
+    }
   } catch {
     /* storage unavailable: start fresh */
   }
-  return { items: [], language: 'auto' }
+  return { items: [], language: 'auto', chatId: newChatId() }
 }
 
 /** Tool results arrive as a JSON string; webhook tools wrap them in {ok, result|error}, MCP in {content:[{text}]}. */
@@ -66,10 +79,11 @@ function localTime(): string {
   return `${when} (${Intl.DateTimeFormat().resolvedOptions().timeZone}, UTC${sign}${hh}:${mm})`
 }
 
-export function useSabiChat() {
-  const stored = useRef(loadStored()).current
+export function useSabiChat(userId: string) {
+  const stored = useRef(loadStored(userId)).current
   const [items, setItems] = useState<ChatItem[]>(stored.items)
   const [language, setLanguageState] = useState<LanguageCode>(stored.language)
+  const [chatId, setChatId] = useState(stored.chatId)
   const [mode, setMode] = useState<Mode>('idle')
   const [waiting, setWaiting] = useState(false)
 
@@ -77,15 +91,14 @@ export function useSabiChat() {
   itemsRef.current = items
   const pending = useRef<string[]>([]) // typed before the session was connected
   const nextStart = useRef<Exclude<Mode, 'idle'> | null>(null) // session to open once the current one has closed
-  const dropGreeting = useRef(false) // text sessions: hide the agent's spoken first message
 
   const push = useCallback((item: ChatItem) => setItems((prev) => [...prev, item]), [])
 
   const fillToolFromLog = useCallback(async (callId: string, tool: string) => {
     try {
-      const res = await fetch(`${API_URL}/api/activity`)
-      const log: Activity[] = await res.json()
-      const row = log.find((r) => r.tool === tool)
+      // Fallback when ElevenLabs didn't send the full tool payload: read our own activity log.
+      const snap = await getDocs(query(collection(db, 'users', userId, 'activity'), orderBy('createdAt', 'desc'), limit(5)))
+      const row = snap.docs.map((d) => d.data()).find((r) => r.tool === tool)
       if (!row) return
       setItems((prev) =>
         prev.map((i) =>
@@ -97,17 +110,13 @@ export function useSabiChat() {
     } catch {
       /* card stays minimal */
     }
-  }, [])
+  }, [userId])
 
   const conversation = useConversation({
     onMessage: (m) => {
       const role = m.role ?? (m.source === 'ai' ? 'agent' : 'user')
       if (role === 'agent') {
         setWaiting(false)
-        if (dropGreeting.current) {
-          dropGreeting.current = false
-          return
-        }
       } else {
         // Our own typed messages are already in the list; only voice transcripts are new.
         const last = [...itemsRef.current].reverse().find((i) => i.kind === 'text' && i.role === 'user')
@@ -137,7 +146,7 @@ export function useSabiChat() {
       const queued = nextStart.current
       nextStart.current = null
       setMode('idle')
-      if (queued) setTimeout(() => open(queued), 50)
+      if (queued) setTimeout(() => void open(queued), 50)
     },
     onError: (message) => {
       setWaiting(false)
@@ -149,10 +158,21 @@ export function useSabiChat() {
   nextModeRef.current = mode
 
   const open = useCallback(
-    (target: Exclude<Mode, 'idle'>) => {
+    async (target: Exclude<Mode, 'idle'>) => {
       if (!AGENT_ID) return
-      dropGreeting.current = target === 'text'
       setMode(target)
+      // Signed, short-lived token tying this conversation to this user. Passed as a `secret__`
+      // variable: ElevenLabs puts it in the tool request header and never shows it to the LLM.
+      let sessionToken: string
+      try {
+        sessionToken = (await api.createSession(chatId)).session_token
+      } catch (e) {
+        setMode('idle')
+        setWaiting(false)
+        pending.current = []
+        push({ kind: 'notice', id: uid(), text: `Couldn’t start a session: ${(e as Error).message}`, tone: 'error' })
+        return
+      }
       conversation.startSession({
         agentId: AGENT_ID,
         textOnly: target === 'text',
@@ -161,11 +181,14 @@ export function useSabiChat() {
           preferred_language: languageByCode(language).promptName,
           chat_history: historyFor(itemsRef.current),
           local_time: localTime(),
+          // Text chats: no opener, Sabi waits for the user. Voice: a short, varied hello.
+          greeting: target === 'voice' ? voiceGreeting(language, itemsRef.current.length > 0) : '',
+          secret__session_token: sessionToken,
         },
       })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [language],
+    [language, chatId],
   )
 
   const send = useCallback(
@@ -182,7 +205,7 @@ export function useSabiChat() {
         conversation.sendUserMessage(text)
       } else {
         pending.current.push(text)
-        if (conversation.status !== 'connecting') open('text')
+        if (conversation.status !== 'connecting') void open('text')
       }
     },
     [conversation, open, push],
@@ -204,7 +227,7 @@ export function useSabiChat() {
       nextStart.current = 'voice' // reopen with the transcript so far once the text session closes
       conversation.endSession()
     } else {
-      open('voice')
+      void open('voice')
     }
   }, [conversation, open, push])
 
@@ -231,16 +254,17 @@ export function useSabiChat() {
     pending.current = []
     if (conversation.status !== 'disconnected') conversation.endSession()
     setItems([])
+    setChatId(newChatId())
     setWaiting(false)
   }, [conversation])
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: items.slice(-200), language }))
+      localStorage.setItem(storageKey(userId), JSON.stringify({ items: items.slice(-200), language, chatId }))
     } catch {
       /* ignore */
     }
-  }, [items, language])
+  }, [items, language, chatId, userId])
 
   return {
     items,

@@ -1,14 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityDrawer } from './components/ActivityDrawer'
 import { Composer } from './components/Composer'
 import { EmptyState } from './components/EmptyState'
 import { LanguagePicker } from './components/LanguagePicker'
 import { Messages } from './components/Messages'
+import { SignIn } from './components/SignIn'
+import { useAuth } from './lib/auth'
 import { languageByCode } from './lib/languages'
 import { AGENT_ID, useSabiChat } from './lib/useSabiChat'
 
 export default function App() {
-  const chat = useSabiChat()
+  const { user, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="grid min-h-dvh place-items-center">
+        <img src="/favicon.svg" alt="Sabi" className="size-14 animate-pulse rounded-2xl" />
+      </div>
+    )
+  }
+  if (!user) return <SignIn />
+  // key: a different account gets a completely fresh chat state.
+  return <ChatApp key={user.uid} userId={user.uid} />
+}
+
+function ChatApp({ userId }: { userId: string }) {
+  const chat = useSabiChat(userId)
   const [drawer, setDrawer] = useState(false)
   const empty = chat.items.length === 0
   const lang = languageByCode(chat.language)
@@ -34,6 +50,7 @@ export default function App() {
                 <path d="M12 5v14M5 12h14" />
               </IconButton>
             )}
+            <AccountMenu />
           </div>
         </div>
       </header>
@@ -69,5 +86,37 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
         {children}
       </svg>
     </button>
+  )
+}
+
+function AccountMenu() {
+  const { user, signOut } = useAuth()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  if (!user) return null
+  const initial = (user.displayName || user.email || '?').trim()[0]?.toUpperCase()
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-label="Account" className="ml-1 grid size-8 place-items-center overflow-hidden rounded-full bg-brand-600 text-sm font-semibold text-white">
+        {user.photoURL ? <img src={user.photoURL} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initial}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-10 z-30 w-60 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl dark:border-stone-800 dark:bg-stone-900">
+          <div className="px-3 py-2">
+            <p className="truncate text-sm font-medium">{user.displayName || 'Signed in'}</p>
+            <p className="truncate text-xs text-stone-500">{user.email}</p>
+          </div>
+          <button onClick={signOut} className="w-full rounded-xl px-3 py-2 text-left text-sm text-red-600 hover:bg-stone-100 dark:hover:bg-stone-800">
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

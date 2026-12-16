@@ -1,35 +1,40 @@
 """MCP server exposing Sabi's tools over streamable HTTP.
 
-Mounted inside the FastAPI app at /mcp (see main.py), so one deploy serves
-the MCP endpoint, the ElevenLabs webhook endpoints and the dashboard API.
-Can also be run standalone: `python mcp_server.py` (stdio) for local MCP clients.
+Mounted inside the FastAPI app at /mcp (see main.py). Identity comes from the same session token
+as the webhooks: main.py's MCP auth middleware verifies it and stores the session in a contextvar,
+which every tool reads to get the caller's UserStore.
 """
 
 from __future__ import annotations
 
-from functools import partial
+from contextvars import ContextVar
 from typing import Annotated, Any
 
-import anyio
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+from auth import Session
+from store import UserStore
 from tools import OrderItem, run_tool
+
+current_session: ContextVar[Session | None] = ContextVar("current_session", default=None)
 
 mcp = MCPServer(
     name="sabi",
-    title="Sabi — Pidgin voice agent tools",
+    title="Sabi — multilingual Nigerian assistant tools",
     instructions=(
-        "Tools for a Nigerian Pidgin/English voice assistant: orders, notes, job applications, email. "
+        "Tools for a Nigerian Pidgin/English/Yoruba/Hausa/Igbo assistant: orders, notes, job applications, email. "
         "Confirm details with the user before create_order or send_email. Never invent details."
     ),
 )
 
 
 async def _call(name: str, **kwargs: Any) -> dict[str, Any]:
+    sess = current_session.get()
+    if sess is None:  # middleware guarantees this; defensive for direct/stdio use
+        raise PermissionError("No authenticated session")
     args = {k: v for k, v in kwargs.items() if v is not None}
-    # Tool bodies hit SQLite / the email API synchronously; keep the event loop free.
-    return await anyio.to_thread.run_sync(partial(run_tool, name, args, "mcp"))
+    return await run_tool(UserStore(sess.uid), name, args, "mcp", {"chat_id": sess.chat_id})
 
 
 @mcp.tool(description="Create an order. Only call after the user has confirmed the details.")
@@ -48,9 +53,9 @@ async def create_order(
     )
 
 
-@mcp.tool(description="List orders, optionally filtered by status (pending, preparing, delivered, cancelled).")
-async def list_orders(status: str | None = None) -> dict[str, Any]:
-    return await _call("list_orders", status=status)
+@mcp.tool(description="List the user's most recent orders, optionally filtered by status.")
+async def list_orders(status: str | None = None, limit: int = 10) -> dict[str, Any]:
+    return await _call("list_orders", status=status, limit=limit)
 
 
 @mcp.tool(description="Save a note or reminder. remind_at is an ISO 8601 datetime string.")
@@ -58,9 +63,9 @@ async def save_note(text: str, remind_at: str | None = None) -> dict[str, Any]:
     return await _call("save_note", text=text, remind_at=remind_at)
 
 
-@mcp.tool(description="List saved notes and reminders.")
-async def list_notes() -> dict[str, Any]:
-    return await _call("list_notes")
+@mcp.tool(description="List the user's most recent notes and reminders.")
+async def list_notes(limit: int = 10) -> dict[str, Any]:
+    return await _call("list_notes", limit=limit)
 
 
 @mcp.tool(description="Start tracking a job application. Status defaults to 'Applied'.")
@@ -79,15 +84,5 @@ async def send_email(to: str, subject: str, body: str) -> dict[str, Any]:
 
 
 @mcp.tool(description="Recent tool calls with timestamps and success/failure.")
-async def get_activity_log() -> dict[str, Any]:
-    return await _call("get_activity_log")
-
-
-if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    from db import init_db
-
-    load_dotenv()
-    init_db()
-    mcp.run()
+async def get_activity_log(limit: int = 10) -> dict[str, Any]:
+    return await _call("get_activity_log", limit=limit)

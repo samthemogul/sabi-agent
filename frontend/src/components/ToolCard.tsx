@@ -23,7 +23,7 @@ function Body({ tool, r }: { tool: string; r: Record<string, unknown> }) {
         <>
           <p className="font-medium">{str(r.summary)}</p>
           <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-            Order #{str(r.order_id)} · <span className="capitalize">{str(r.status)}</span>
+            <span className="capitalize">{str(r.status)}</span>
           </p>
         </>
       )

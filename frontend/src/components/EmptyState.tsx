@@ -1,13 +1,25 @@
+import { useState } from 'react'
 import { SUGGESTIONS } from '../lib/languages'
 
+const HEADINGS = {
+  morning: ['Good morning o', 'How your morning dey go?', 'Early bird! Wetin dey?'],
+  afternoon: ['How far, how the day dey go?', 'Good afternoon o', 'Wetin dey happen today?'],
+  evening: ['Good evening o', 'How day go?', 'Evening! Wetin we dey run?'],
+}
+
 export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
+  const [heading] = useState(() => {
+    const h = new Date().getHours()
+    const list = HEADINGS[h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening']
+    return list[Math.floor(Math.random() * list.length)]
+  })
   return (
     <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
       <div className="relative">
         <div className="absolute inset-0 rounded-full bg-brand-500/30 blur-2xl" />
         <img src="/favicon.svg" alt="" className="relative size-16 rounded-2xl" />
       </div>
-      <h1 className="mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">How far! Wetin you wan do?</h1>
+      <h1 className="mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">{heading}</h1>
       <p className="mt-3 max-w-md text-stone-500 dark:text-stone-400">
         Type or talk in Pidgin, English, Yorùbá, Hausa or Igbo. I fit take orders, save reminders, track applications and send mail.
       </p>

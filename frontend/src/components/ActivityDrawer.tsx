@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
-import type { DashboardState } from '../types'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../lib/auth'
+import { useLiveCollection } from '../lib/useLiveCollection'
+import type { Activity, Application, Note, Order } from '../types'
 import { ActivityLog } from './ActivityLog'
 import { Applications } from './Applications'
 import { Notes } from './Notes'
@@ -8,39 +9,29 @@ import { Orders } from './Orders'
 
 const TABS = ['Orders', 'Notes', 'Applications', 'Log'] as const
 type Tab = (typeof TABS)[number]
-const EMPTY: DashboardState = { orders: [], notes: [], applications: [], activity: [] }
 
 export function ActivityDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('Orders')
-  const [state, setState] = useState<DashboardState>(EMPTY)
-  const [error, setError] = useState(false)
-
-  const refresh = useCallback(async () => {
-    try {
-      setState(await api.state())
-      setError(false)
-    } catch {
-      setError(true)
-    }
-  }, [])
+  const uid = useAuth().user?.uid
+  // Live Firestore listeners: updates arrive the moment a tool writes. No polling.
+  const orders = useLiveCollection<Order>(uid, 'orders')
+  const notes = useLiveCollection<Note>(uid, 'notes')
+  const applications = useLiveCollection<Application>(uid, 'applications')
+  const activity = useLiveCollection<Activity>(uid, 'activity')
+  const error = orders.error || notes.error || applications.error || activity.error
 
   useEffect(() => {
     if (!open) return
-    refresh()
-    const id = setInterval(refresh, 2000)
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
-    return () => {
-      clearInterval(id)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open, refresh, onClose])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
 
   const counts: Record<Tab, number> = {
-    Orders: state.orders.length,
-    Notes: state.notes.length,
-    Applications: state.applications.length,
-    Log: state.activity.length,
+    Orders: orders.rows.length,
+    Notes: notes.rows.length,
+    Applications: applications.rows.length,
+    Log: activity.rows.length,
   }
 
   return (
@@ -58,7 +49,7 @@ export function ActivityDrawer({ open, onClose }: { open: boolean; onClose: () =
         <header className="flex items-center justify-between px-5 pb-2 pt-5">
           <div>
             <h2 className="text-lg font-semibold">Wetin Sabi don do</h2>
-            <p className="text-xs text-stone-500">Live from the database · updates every 2s</p>
+            <p className="text-xs text-stone-500">Live from your account</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-stone-200 dark:hover:bg-stone-800">
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -66,14 +57,14 @@ export function ActivityDrawer({ open, onClose }: { open: boolean; onClose: () =
             </svg>
           </button>
         </header>
-        <nav className="flex gap-1 px-4 py-2" role="tablist">
+        <nav className="flex gap-1 overflow-x-auto px-4 py-2" role="tablist">
           {TABS.map((t) => (
             <button
               key={t}
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+              className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${
                 tab === t ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'text-stone-500 hover:bg-stone-200 dark:hover:bg-stone-800'
               }`}
             >
@@ -81,12 +72,12 @@ export function ActivityDrawer({ open, onClose }: { open: boolean; onClose: () =
             </button>
           ))}
         </nav>
-        {error && <p className="px-5 text-xs text-red-600">Can’t reach the API.</p>}
+        {error && <p className="px-5 text-xs text-red-600">Couldn’t load: {error}</p>}
         <div className="flex min-h-0 flex-1 flex-col p-4 pt-2">
-          {tab === 'Orders' && <Orders orders={state.orders} onChange={refresh} />}
-          {tab === 'Notes' && <Notes notes={state.notes} />}
-          {tab === 'Applications' && <Applications applications={state.applications} />}
-          {tab === 'Log' && <ActivityLog activity={state.activity} />}
+          {tab === 'Orders' && <Orders orders={orders.rows} onChange={() => {}} />}
+          {tab === 'Notes' && <Notes notes={notes.rows} />}
+          {tab === 'Applications' && <Applications applications={applications.rows} />}
+          {tab === 'Log' && <ActivityLog activity={activity.rows} />}
         </div>
       </aside>
     </>

@@ -23,3 +23,12 @@
 
 html { color-scheme: light dark; }
 body { @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100; }
+
+/* Tailwind v4 resets buttons to the default arrow; clickable things should show a hand. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select {
+    cursor: pointer;
+  }
+}

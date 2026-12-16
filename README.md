@@ -148,6 +148,10 @@ so the "Talk to Sabi" button can connect.
 
 The repo holds no real keys, only `.env.example` files.
 
+## Roadmap
+
+The active build plan (auth + Firestore, chats, Google Workspace, shopping search, camera, PWA, scale testing) is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## What I'd build next
 
 - **WhatsApp integration:** take orders from voice notes. That's where Nigerian SMEs already are.

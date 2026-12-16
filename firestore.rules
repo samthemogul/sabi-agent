@@ -1,0 +1,48 @@
+rules_version = '2';
+
+// Sabi security model
+// - Everything a user owns lives under users/{uid}; only that user can read it.
+// - Chats and chat messages are written by the app directly (owner only, validated shape).
+// - Business data (orders, notes, applications, sales, reports, activity) is written ONLY by the
+//   backend (Admin SDK bypasses rules), so every write is validated, logged and rate-limited.
+// - integrations/* holds encrypted OAuth tokens: never readable from a client.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+
+      match /chats/{chatId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(
+               ['title', 'pinned', 'folder', 'archived', 'language', 'createdAt', 'updatedAt', 'lastMessagePreview'])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 120;
+        allow delete: if false; // via backend so messages are deleted too
+
+        match /messages/{messageId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid)
+            && request.resource.data.kind in ['text', 'tool', 'notice', 'options', 'products']
+            && (!('text' in request.resource.data) || request.resource.data.text.size() <= 20000);
+          allow update, delete: if false;
+        }
+      }
+
+      match /{collection}/{docId} {
+        allow read: if isOwner(uid)
+          && collection in ['orders', 'notes', 'applications', 'sales', 'reports', 'activity'];
+        allow write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
