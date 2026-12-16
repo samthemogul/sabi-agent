@@ -1,5 +1,4 @@
 import { idToken } from './lib/auth'
-import type { Order, OrderStatus } from './types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
@@ -20,6 +19,11 @@ export const api = {
   /** Short-lived token that identifies this user to the agent's tools for one conversation. */
   createSession: (chatId: string) =>
     request<{ session_token: string; expires_at: number }>('/api/sessions', { method: 'POST', body: JSON.stringify({ chat_id: chatId }) }),
-  setOrderStatus: (id: string, status: OrderStatus) =>
-    request<Order>(`/api/orders/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  /** Deletes a chat and all its messages (server-side; clients can't delete chats directly). */
+  deleteChat: (chatId: string) => request<{ ok: boolean; deleted_messages: number }>(`/api/chats/${chatId}`, { method: 'DELETE' }),
+  /** Library edits the app is allowed to make (see backend tools.LIBRARY_EDITS). */
+  editLibrary: (collection: 'notes' | 'applications', id: string, changes: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/api/library/${collection}/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  deleteLibrary: (collection: 'notes' | 'applications', id: string) =>
+    request<{ ok: boolean }>(`/api/library/${collection}/${id}`, { method: 'DELETE' }),
 }

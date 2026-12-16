@@ -1,6 +1,8 @@
 """Sabi tool implementations.
 
-One async function per tool, each operating on a UserStore (one user's data). MCP, the ElevenLabs
+One async function per tool, each operating on a UserStore (one user's data). Sabi does not place
+orders or buy anything: it saves notes/reminders, tracks applications, sends email (and, from
+Phase 4, researches products and links out to the store). MCP, the ElevenLabs
 webhooks and the REST API all go through `run_tool`, so validation, error messages and activity
 logging are identical on every transport.
 """
@@ -20,8 +22,6 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from config import settings
 from store import UserStore, to_json
 
-ORDER_STATUSES = ("pending", "preparing", "delivered", "cancelled")
-
 # One shared HTTP client per process: connection reuse to the email provider.
 _http = httpx.AsyncClient(timeout=15)
 
@@ -33,23 +33,6 @@ class ToolError(Exception):
 # --------------------------------------------------------------------------
 # Input schemas (shared by MCP, webhooks and REST)
 # --------------------------------------------------------------------------
-
-
-class OrderItem(BaseModel):
-    name: str = Field(min_length=1, max_length=120, description="Item name, e.g. 'jollof rice'")
-    quantity: int = Field(default=1, ge=1, le=1000, description="How many")
-
-
-class CreateOrderInput(BaseModel):
-    items: list[OrderItem] = Field(min_length=1, max_length=50, description="Items in the order")
-    customer_name: str | None = Field(default=None, max_length=120)
-    delivery_address: str | None = Field(default=None, max_length=300)
-    delivery_time: str | None = Field(default=None, max_length=80, description="Exactly as the user said it")
-
-
-class ListOrdersInput(BaseModel):
-    status: str | None = Field(default=None, description="pending, preparing, delivered or cancelled")
-    limit: int | None = Field(default=10, ge=1, le=50)
 
 
 class SaveNoteInput(BaseModel):
@@ -94,39 +77,6 @@ class SendEmailInput(BaseModel):
 # --------------------------------------------------------------------------
 # Tools
 # --------------------------------------------------------------------------
-
-
-def _order_summary(order: dict[str, Any]) -> str:
-    parts = [", ".join(f"{i['quantity']} {i['name']}" for i in order["items"])]
-    if order.get("deliveryAddress"):
-        parts.append(f"to {order['deliveryAddress']}")
-    if order.get("deliveryTime"):
-        parts.append(f"by {order['deliveryTime']}")
-    return " ".join(parts)
-
-
-def _order_brief(o: dict[str, Any]) -> dict[str, Any]:
-    """What the agent needs to talk about an order — small payload, fast LLM turn."""
-    return {"order_id": o["id"], "summary": _order_summary(o), "status": o["status"],
-            "created_at": to_json(o.get("createdAt"))}
-
-
-async def create_order(s: UserStore, a: CreateOrderInput, ctx: dict[str, Any]) -> dict[str, Any]:
-    order = await s.add("orders", {
-        "items": [i.model_dump() for i in a.items],
-        "customerName": a.customer_name,
-        "deliveryAddress": a.delivery_address,
-        "deliveryTime": a.delivery_time,
-        "status": "pending",
-        "chatId": ctx.get("chat_id"),
-    })
-    return {"order_id": order["id"], "summary": _order_summary(order), "status": order["status"]}
-
-
-async def list_orders(s: UserStore, a: ListOrdersInput, ctx: dict[str, Any]) -> dict[str, Any]:
-    where = ("status", "==", a.status.lower()) if a.status else None
-    rows, more = await s.list("orders", limit=a.limit, where=where)
-    return {"orders": [_order_brief(o) for o in rows], "count": len(rows), "has_more": bool(more)}
 
 
 async def save_note(s: UserStore, a: SaveNoteInput, ctx: dict[str, Any]) -> dict[str, Any]:
@@ -201,9 +151,6 @@ ToolFn = Callable[[UserStore, Any, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 # Registry: name -> (input model, implementation, description)
 TOOLS: dict[str, tuple[type[BaseModel], ToolFn, str]] = {
-    "create_order": (CreateOrderInput, create_order,
-                     "Create a food/product order. Only call after the user has confirmed the details."),
-    "list_orders": (ListOrdersInput, list_orders, "List the user's most recent orders, optionally filtered by status."),
     "save_note": (SaveNoteInput, save_note, "Save a note or reminder. remind_at is an ISO 8601 datetime."),
     "list_notes": (ListInput, list_notes, "List the user's most recent notes and reminders."),
     "track_application": (TrackApplicationInput, track_application,
@@ -216,7 +163,7 @@ TOOLS: dict[str, tuple[type[BaseModel], ToolFn, str]] = {
 }
 
 # List-style results are large and only useful live; store just their size in the activity log.
-_SUMMARISE_IN_LOG = {"list_orders", "list_notes", "get_activity_log"}
+_SUMMARISE_IN_LOG = {"list_notes", "get_activity_log"}
 
 
 # --------------------------------------------------------------------------
@@ -262,11 +209,33 @@ async def run_tool(store: UserStore, name: str, raw_args: dict[str, Any] | None,
     return result
 
 
-async def set_order_status(store: UserStore, order_id: str, status: str) -> dict[str, Any]:
-    status = status.lower()
-    if status not in ORDER_STATUSES:
-        raise ToolError(f"Status must be one of {', '.join(ORDER_STATUSES)}")
+# --------------------------------------------------------------------------
+# Library management from the app (not agent tools)
+# --------------------------------------------------------------------------
+
+# What the app may change on each Library collection. Everything else is agent-tool-only.
+LIBRARY_EDITS: dict[str, dict[str, type]] = {
+    "notes": {"done": bool},
+    "applications": {"status": str},
+}
+
+
+async def edit_library_item(store: UserStore, collection: str, item_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+    allowed = LIBRARY_EDITS.get(collection)
+    if allowed is None:
+        raise ToolError(f"Can't edit {collection}")
+    clean: dict[str, Any] = {}
+    for k, v in changes.items():
+        if k not in allowed or not isinstance(v, allowed[k]):
+            raise ToolError(f"Can't set {k} on {collection}")
+        if isinstance(v, str):
+            v = v.strip()[:40]
+            if not v:
+                raise ToolError(f"{k} can't be empty")
+        clean[k] = v
+    if not clean:
+        raise ToolError("Nothing to change")
     try:
-        return to_json(await store.update("orders", order_id, {"status": status}))
+        return to_json(await store.update(collection, item_id, clean))
     except LookupError as exc:
         raise ToolError(str(exc)) from exc

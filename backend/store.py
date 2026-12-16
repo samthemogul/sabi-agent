@@ -2,7 +2,7 @@
 
 Layout (see docs/ROADMAP.md §5.1):
   users/{uid}                         profile
-  users/{uid}/orders|notes|applications|activity/{id}
+  users/{uid}/notes|applications|emails|activity/{id}   (Library + audit log)
 
 Every list is bounded (limit + cursor). All I/O is async (Firestore AsyncClient), so a slow
 query never blocks other requests on the same worker.
@@ -119,6 +119,22 @@ class UserStore:
         rows, _ = await self.list("applications", limit=settings.max_page_size)
         squash = key.replace(" ", "")
         return next((r for r in rows if squash in r.get("companyKey", "").replace(" ", "")), None)
+
+    async def delete_chat(self, chat_id: str) -> int:
+        """Delete a chat document and its messages subcollection; returns messages deleted."""
+        chat_ref = self.col("chats").document(chat_id)
+        deleted = 0
+        while True:  # batches of 400 (Firestore batch limit is 500 writes)
+            docs = [d async for d in chat_ref.collection("messages").limit(400).stream()]
+            if not docs:
+                break
+            batch = self.db.batch()
+            for d in docs:
+                batch.delete(d.reference)
+            await batch.commit()
+            deleted += len(docs)
+        await chat_ref.delete()
+        return deleted
 
     async def log_activity(self, entry: dict[str, Any]) -> None:
         await self.col("activity").document().set({**entry, "createdAt": utcnow()})

@@ -28,7 +28,7 @@ export function SignIn() {
       <h1 className="mt-8 text-4xl font-semibold tracking-tight">Sabi</h1>
       <p className="mt-2 text-lg text-brand-600 dark:text-brand-500">Talk am, Sabi go do am.</p>
       <p className="mt-4 max-w-sm text-stone-500 dark:text-stone-400">
-        Your assistant for orders, reminders, sales and everyday business. In Pidgin, English, Yorùbá, Hausa or Igbo.
+        Your assistant for notes, reminders, applications and everyday hustle. In Pidgin, English, Yorùbá, Hausa or Igbo.
       </p>
       <button
         onClick={go}

@@ -26,11 +26,11 @@ export interface Suggestion {
 }
 
 export const SUGGESTIONS: Suggestion[] = [
-  { icon: '🍛', lang: 'Pidgin', text: 'Abeg, order two jollof rice and one chicken, deliver to Bariga by 7pm.' },
   { icon: '⏰', lang: 'Pidgin', text: 'Remind me say I get supervisor meeting Wednesday 3pm.' },
   { icon: '💼', lang: 'English', text: 'Track my ElevenLabs application, I just applied today.' },
+  { icon: '📝', lang: 'Pidgin', text: 'Write am down: buy 2 bags of rice and pepper for shop tomorrow.' },
   { icon: '📅', lang: 'Yorùbá', text: 'Ẹ jọ̀ọ́, rán mi létí pé mo ní ìpàdé ní ọjọ́rú agogo mẹ́ta.' },
-  { icon: '🛍️', lang: 'Hausa', text: 'Don Allah, ina so in yi odar shinkafa biyu da kaza ɗaya.' },
+  { icon: '🗒️', lang: 'Hausa', text: 'Don Allah, ka rubuta min cewa gobe zan je kasuwa.' },
   { icon: '👋', lang: 'Igbo', text: 'Ndewo! Gịnị ka ị nwere ike ime?' },
 ]
 

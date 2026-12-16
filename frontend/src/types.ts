@@ -1,24 +1,21 @@
 // Shapes of the documents under users/{uid}/... in Firestore (timestamps converted to ISO strings).
 
-export type OrderStatus = 'pending' | 'preparing' | 'delivered' | 'cancelled'
-
-export interface Order {
-  id: string
-  items: { name: string; quantity: number }[]
-  customerName: string | null
-  deliveryAddress: string | null
-  deliveryTime: string | null
-  status: OrderStatus
-  chatId?: string | null
-  createdAt: string
-  updatedAt: string
-}
-
 export interface Note {
   id: string
   text: string
   remindAt: string | null
   done?: boolean
+  chatId?: string | null
+  createdAt: string
+}
+
+/** Google Docs Sabi creates (Phase 3). */
+export interface SabiDoc {
+  id: string
+  title: string
+  url: string
+  summary?: string
+  chatId?: string | null
   createdAt: string
 }
 
@@ -27,6 +24,7 @@ export interface Application {
   company: string
   role: string
   status: string
+  chatId?: string | null
   createdAt: string
   updatedAt: string
 }

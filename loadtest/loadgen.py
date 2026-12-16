@@ -30,20 +30,19 @@ try:  # only needed when minting session tokens
 except ImportError:  # pragma: no cover
     jwt = None
 
-FOODS = ["jollof rice", "fried rice", "chicken", "suya", "puff puff", "zobo", "amala", "pounded yam"]
-PLACES = ["Bariga", "Yaba", "Akoka", "Surulere", "Ikeja", "Lekki", "Ajah", "Ikorodu"]
+NOTES = ["Restock pepper from Mile 12", "Pay shop rent", "Call Mama Tobi", "Supervisor meeting", "Buy 2 bags of rice"]
+COMPANIES = ["Paystack", "Moniepoint", "Flutterwave", "Andela", "Interswitch"]
 
 
-def order():
-    items = [{"name": random.choice(FOODS), "quantity": random.randint(1, 4)} for _ in range(random.randint(1, 3))]
-    return ("POST", "/tools/create_order", {"items": items, "delivery_address": random.choice(PLACES), "delivery_time": "7pm"})
+def note():
+    return ("POST", "/tools/save_note", {"text": random.choice(NOTES), "remind_at": "2026-12-18T09:00:00+01:00"})
 
 
-MIX = [  # (weight, factory)
-    (40, order),
-    (25, lambda: ("POST", "/tools/save_note", {"text": "Restock pepper from Mile 12", "remind_at": "2026-12-18T09:00:00+01:00"})),
-    (15, lambda: ("POST", "/tools/list_orders", {})),
-    (5, lambda: ("POST", "/tools/track_application", {"company": random.choice(["Paystack", "Moniepoint"]), "role": "Engineer"})),
+MIX = [  # (weight, factory) — the agent's real tool mix: mostly writes, some bounded reads
+    (45, note),
+    (25, lambda: ("POST", "/tools/list_notes", {})),
+    (15, lambda: ("POST", "/tools/track_application", {"company": random.choice(COMPANIES), "role": "Engineer"})),
+    (15, lambda: ("POST", "/tools/update_application_status", {"company": random.choice(COMPANIES), "status": "Interview"})),
 ]
 WEIGHTS = [w for w, _ in MIX]
 

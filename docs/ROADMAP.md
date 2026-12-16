@@ -4,7 +4,7 @@ This is the working plan for turning Sabi from a single-user demo into a multi-u
 Nigerians can install on their phones. If work stops part-way, start from **§1 Where we are** and the
 first unchecked box in **§4 Phases**.
 
-_Last updated: 16 Dec 2026 (Phase 1 done locally)_
+_Last updated: 16 Dec 2026 (Phases 1, 2, 2.5 done locally; Phase 3 scope set)_
 
 ---
 
@@ -143,52 +143,136 @@ Work through them in order. Each phase ends with a demo-able state and a README 
   - The JS bundle is 447 KB gzipped. Code-split in Phase 6.
   - Real-Firestore load test in Phase 7. The emulator isn't representative of production performance.
 
-### Phase 2: Chats
-- [ ] Data: `users/{uid}/chats/{chatId}` holds `title`, `pinned`, `folder`, `archived`,
-      `createdAt`, `updatedAt`, `lastMessagePreview` and `language`. Messages live in
-      `.../messages/{id}`.
-- [ ] Sidebar (a drawer on mobile): new chat, list grouped Pinned / Today / Yesterday / Last 7 days /
-      Older, folders, search by title and content, rename, pin, archive, delete (with undo).
-- [ ] Auto-title each chat after the first exchange. Use a cheap LLM call on the backend, or the
-      agent's first reply.
-- [ ] Persist messages to Firestore as they arrive, so chats sync across devices. Retire the
-      localStorage store (keep it only as an offline cache, see Phase 6).
-- [ ] Opening an old chat sends its history as `chat_history` when a session starts.
-- [ ] **Done when**: a chat started on a laptop continues on a phone with full context.
+### Phase 2: Chats ✅ (local, 16 Dec)
+- [x] Data: `users/{uid}/chats/{chatId}` holds `title`, `pinned`, `folder`, `archived`, `createdAt`,
+      `updatedAt`, `lastMessagePreview`, `searchText` and `messageCount`. Messages live in
+      `.../messages/{id}` and are **append-only**.
+  - Each message and its chat metadata are written in one atomic batch.
+  - The chat doc is created on the first message, so there are no empty chats.
+- [x] Sidebar (static on desktop, drawer on mobile):
+  - New chat and search.
+  - Groups: Pinned, Folders, Today / Yesterday / Previous 7 days / Previous 30 days / Older, and
+    Archived (collapsed).
+  - Per-chat menu: rename (inline), pin, move to folder (new or existing), archive, delete with a
+    5 s **Undo** toast. Delete is committed on `pagehide` too.
+- [x] Search covers titles, folders and content (`searchText`, a capped lower-case digest per chat),
+      with a matching snippet.
+  - Firestore has no full-text search. Move to Typesense/Algolia when needed.
+- [x] Titles: derived in the app from the first user message, with filler ("abeg", "ẹ jọ̀ọ́",
+      "don allah"…) stripped, and editable.
+  - Tried: a silent `set_chat_title` client tool. The default agent LLM never called it (0/4 live
+    runs), so it was removed.
+  - **Lesson for Phase 4's `show_options`:** test tool-calling reliability early. Choose the LLM with
+    this in mind in Phase 7.
+- [x] Messages persist to Firestore, so chats **sync across devices** (verified with two browser
+      contexts on one account). localStorage now keeps only the language choice.
+- [x] Each chat has its own URL (`/c/<id>`): refresh, back/forward and bookmarks work.
+- [x] Sessions are bound to their chat (`session_token.chat`).
+  - Switching away while a text reply is coming keeps that session alive until the reply is saved
+    into the right chat (max 20 s).
+  - Queued messages are tagged per chat, so nothing is dropped or sent to the wrong chat. Both cases
+    were found by tests and fixed.
+- [x] Backend: `DELETE /api/chats/{id}` does a batched recursive delete. Rules forbid client-side
+      chat deletes, so there are no orphaned messages. Orders and notes made in a chat are kept as
+      business records.
+- [x] Rules tightened (chat field allow-list and types; message key allow-list, `createdAt`
+      timestamp, append-only). **26 backend tests passing** (7 new chat tests).
+- [x] **Done-when verified** (Playwright, against the live agent):
+  - Two chats in Pidgin and Hausa.
+  - Rename, pin, folder, search "chicken" finds the right chat by content.
+  - Reload restores the transcript.
+  - A second device shows the same chats.
+  - Delete → Undo → delete → gone on both devices.
+  - Zero console errors.
 
-### Phase 3: Google Workspace + end-of-day report
-- [ ] OAuth "Connect Google" flow, run on the **backend**. Scopes:
-  - `calendar.events`
-  - `drive.file` (only files the app creates; covers Docs and Sheets)
-  - `documents`
-  - `spreadsheets`
-- [ ] Refresh tokens are **encrypted at rest** with `TOKEN_ENCRYPTION_KEY` and stored at
-      `users/{uid}/integrations/google`. Users can disconnect, which revokes the token.
-- [ ] New tools:
-  - [ ] `create_calendar_event(title, start, end?, reminder_minutes?)`. `save_note` with
-        `remind_at` offers to put it on the Calendar.
-  - [ ] `create_doc(title, content_markdown)`: notes and long-form write-ups go to Google Docs.
-  - [ ] `record_sale(items[{name, qty, unit_price}], payment_method?, customer?)`: writes to
-        Firestore `sales` and appends a row to the user's **"Sabi – Sales <Month YYYY>"** Sheet,
-        created on first use with a header row and formulas.
-  - [ ] `get_sales_summary(date_from, date_to)`.
-  - [ ] `end_of_day_report(date?)`:
-    - Gathers the day's sales (totals, top items, payment mix), orders (by status), reminders done
-      and pending, emails sent, and applications changed.
-    - Compares with the previous day and the same weekday last week.
-    - Writes a **Google Doc** (summary, tables, notes, next actions) and returns a short spoken
-      summary plus the doc link.
-    - Optional: email it to the user.
-- [ ] Optional scheduled report: a daily trigger at a user-chosen time (Render cron job or Cloud
-      Scheduler) that runs `end_of_day_report` and notifies the user (email, and push in Phase 6).
-- [ ] Chat cards for each: an event card, a doc card with a link, a sale receipt card, a report card
-      (totals + "Open report").
-- [ ] Google verification: up to **100 test users** work in "Testing" mode with no review.
-      `calendar.events` is a sensitive scope, so going public needs Google's OAuth verification
-      (privacy policy page, domain, demo video). `drive.file` is the least-privilege option for
-      Docs and Sheets.
-- [ ] **Done when**: "Sell three plates of jollof at ₦2,500 cash" adds a Sheet row, and
-      "Give me today's report" produces a Doc with correct totals.
+### Phase 2.5: Library + no orders ✅ (16 Dec)
+Product decision (user, 16 Dec): **Sabi does not place orders or buy anything.** For purchases it
+will *research* products and display them, with images and a button to the store (Phase 4).
+- [x] Removed orders everywhere:
+  - `create_order` / `list_orders` tools (REST, webhooks, MCP)
+  - `PATCH /api/orders`
+  - the `orders` rule and index
+  - order UI, suggestions and copy
+  - the load-test traffic mix
+  - ElevenLabs: both tools detached **and deleted** from the workspace. `create_agent.py` now
+    removes stale tools on update.
+- [x] Prompt:
+  - Sabi says plainly that it can't order, offers to save a note instead, and mentions that product
+    search is coming. Verified live: it refused a jollof order and offered a note.
+  - Fixed a live-found bug: Sabi **invented a 9am reminder time** for "write am down … tomorrow".
+    Now "write it down" is always a plain note, `remind_at` is set only when the user asks to be
+    reminded, and Sabi asks for the time if it's missing. Verified live.
+- [x] **Library** page (`/library`, in the sidebar) replaces the Activity drawer. Tabs:
+  - **Docs & notes**: note cards, plus Google Docs from Phase 3.
+  - **Reminders**: Upcoming / Past & done, tick to mark done.
+  - **Applications**: status dropdown.
+  - **Activity**: the tool-call audit log, kept for transparency.
+  - Library search, "Open chat" links back to the source chat, and delete with Undo.
+- [x] Backend:
+  - `PATCH /api/library/{notes|applications}/{id}`, with a per-collection field and type allow-list
+    (`notes.done: bool`, `applications.status: str`).
+  - `DELETE /api/library/...`.
+  - Both are logged to the activity log. **27 tests passing.**
+
+### Phase 3: Google Workspace + end-of-day digest
+Product decisions (user, 16 Dec):
+- **No sales ledger.** The end-of-day report is a **daily digest** of what mattered that day.
+- Sabi **creates Google Docs, Sheets and Slides on request and writes the content itself.**
+
+**Approach: everything through Google Drive with the `drive.file` scope.**
+- The app may only touch files it created. That's a *non-sensitive* scope, so Docs/Sheets/Slides
+  need **no Google security review** to go public.
+- Conversion on upload does the formatting:
+  - Docs: the agent writes Markdown → the backend renders HTML → Drive converts it to a Google Doc
+    (headings, bullets, bold and tables survive).
+  - Sheets: CSV → Google Sheet, then one Sheets API call to bold and freeze the header row.
+  - Slides: `python-pptx` builds a deck from the agent's outline → Drive converts it to Google
+    Slides.
+- Calendar is the only sensitive scope (`calendar.events`): testing mode with ≤100 test users until
+  Google verification. Request it **incrementally**, only when the user first asks for a calendar
+  event.
+
+- [ ] Google connect flow, run on the backend:
+  - OAuth 2.0 web flow with `state` bound to the uid (signed), `access_type=offline`, and
+    incremental scopes.
+  - The refresh token is **encrypted at rest** (Fernet, `TOKEN_ENCRYPTION_KEY`) in
+    `users/{uid}/integrations/google`.
+  - Disconnect revokes the token.
+  - App: a "Connect Google" button in the Library and on the tool card when a tool needs it.
+- [ ] Tools (the agent generates the content; the backend only builds files):
+  - [ ] `create_doc(title, content_markdown)` → Google Doc + Library `docs` entry + chat card with
+        an "Open" button.
+  - [ ] `create_sheet(title, columns[], rows[][])` → Google Sheet (header formatted) + Library
+        entry. E.g. "make me a budget for my shop", "table of my applications".
+  - [ ] `create_slides(title, slides[{title, bullets[], notes?}])` → Google Slides + Library entry.
+  - [ ] `create_calendar_event(title, start, end?, reminder_minutes?)`. When the user sets a
+        reminder, Sabi offers "Put am for your Google Calendar too?".
+  - [ ] `end_of_day_report(date?)` → **daily digest**:
+    - reminders due today (done / missed) and tomorrow's reminders
+    - notes saved
+    - application status changes
+    - emails sent
+    - docs, sheets and slides created
+    - anything still open
+
+    Returns a short spoken summary. On request it also writes the digest as a Google Doc and/or
+    emails it.
+  - [ ] Tool failures are honest:
+    - Not connected → `ok:false, needs:"google"`, so the app shows a Connect button.
+    - Token revoked → ask the user to reconnect.
+- [ ] Library: "Docs & notes" lists Docs, Sheets and Slides with type icons and "Open in Google …".
+- [ ] Optional: a scheduled daily digest at a time the user picks (Render cron), sent by email, plus
+      push from Phase 6.
+- [ ] Tests:
+  - Markdown→HTML, CSV and PPTX builders.
+  - OAuth state signing and verification, and token encryption round-trip.
+  - Drive/Calendar calls mocked (`respx`).
+  - One live run against the real project.
+- [ ] **Done when**:
+  - "Write a one-page business plan for my akara stall" opens as a formatted Google Doc.
+  - "Make a sheet of my applications" opens as a Google Sheet.
+  - "Make 5 slides about my shop for a pitch" opens as Google Slides.
+  - "Wetin happen today?" gives a correct spoken digest, and "write am as doc" saves it.
 
 ### Phase 4: Web search, shopping, rich UI
 - [ ] Search provider (needs a key; see §6):
@@ -218,6 +302,9 @@ Work through them in order. Each phase ends with a demo-able state and a README 
       pay**.
 - [ ] **Done when**: "I wan buy rechargeable fan under 40k" shows 3–6 real Nigerian listings as
       cards with a choice chip row, and picking one shows a clear link out.
+- [ ] This is now Sabi's **only** buying path. Update the prompt's "coming soon" line when it ships.
+- [ ] Test `show_options` tool-calling reliability first. The default LLM ignored an optional
+      client tool in Phase 2.
 
 ### Phase 5: Camera ("show Sabi")
 - [ ] Camera button. `getUserMedia({video})` shows a preview tile in the voice bar, with front/back
@@ -228,7 +315,7 @@ Work through them in order. Each phase ends with a demo-able state and a README 
 - [ ] Confirm the agent's LLM is vision-capable and pick the model in `create_agent.py`. Measure the
       added latency per frame.
 - [ ] Use cases to demo: "How much this one go cost?" (product → `search_products`), reading a
-      receipt or price list into `record_sale`, "Wetin be this?".
+      receipt or price list into a note or a Google Sheet, "Wetin be this?".
 - [ ] Privacy: frames are sent only with a user turn, the camera indicator is always visible, and
       nothing is stored unless the user saves it.
 - [ ] **Done when**: pointing the phone at a product and asking about it returns a correct answer and
@@ -298,23 +385,23 @@ users/{uid}
   chats/{chatId}: title, pinned, folder, archived, language, createdAt, updatedAt, lastMessagePreview
     messages/{msgId}: kind(text|tool|notice|options|products), role, text, via(text|voice),
                       tool?, ok?, result?, error?, createdAt
-  orders/{id}: items[], customerName?, deliveryAddress?, deliveryTime?, status, chatId, createdAt, updatedAt
-  sales/{id}: items[{name, qty, unitPrice}], total, currency:"NGN", paymentMethod?, day:"YYYY-MM-DD", createdAt
-  notes/{id}: text, remindAt?, calendarEventId?, docId?, done, createdAt
+  notes/{id}: text, remindAt?, calendarEventId?, docId?, done, chatId, createdAt   (Library: notes + reminders)
+  docs/{id}: kind(doc|sheet|slides), title, url, driveFileId, summary?, chatId, createdAt   (Library, Phase 3)
+  emails/{id}: to, subject, providerMessageId, chatId, createdAt
   applications/{id}: company, role, status, createdAt, updatedAt
-  reports/{YYYY-MM-DD}: totals{}, docId, docUrl, createdAt
+  reports/{YYYY-MM-DD}: digest{}, docId?, docUrl?, createdAt                      (end-of-day digests)
   activity/{id}: tool, source, inputSummary, success, error?, result?, durationMs, chatId?, createdAt
 ```
 - Everything lives under the user, so security rules are a single prefix check and there are no
   hot global collections.
-- Day-keyed `sales.day` and `reports/{date}` keep end-of-day queries cheap: one equality filter.
+- `reports/{date}` and `createdAt` range queries keep the end-of-day digest cheap and bounded.
 - Consider sharded counters or a daily aggregate doc if one shop writes more than about 1 sale/s.
 
 ### 5.2 Request flows
 - **App reads**: Firestore `onSnapshot`, straight from the browser under security rules. No backend
   hop and no polling.
 - **App writes** (chat messages, chat metadata): Firestore client, under rules.
-- **Business writes** (orders, sales and so on): only through backend tools, so they're validated,
+- **Library writes** (notes, applications, docs and so on): only through backend tools, so they're validated,
   logged and rate-limited.
 - **Agent tool call**: ElevenLabs calls `POST /tools/{name}` with headers `X-Sabi-Session` (bound
   to `secret__session_token`) and `X-Sabi-Secret`. The backend verifies both, resolves the uid,
@@ -340,7 +427,7 @@ users/{uid}
 | When | Item | Notes |
 |---|---|---|
 | Phase 1 | **Firebase project** | console.firebase.google.com → Add project. Enable **Authentication → Google**, create a **Firestore** database (production mode, region `europe-west1` or close to Render). Download a **service-account JSON** (Project settings → Service accounts → Generate key). It goes to Render as a secret file, **never committed**. Copy the web-app config into `frontend/.env` (`VITE_FIREBASE_*`). |
-| Phase 3 | **Google OAuth client** | Same project → APIs & Services: enable Calendar, Docs, Sheets and Drive APIs. Set up the OAuth consent screen (External, Testing) and add test users. Create a Web OAuth client with redirect URI `https://<backend>/api/integrations/google/callback`. You'll get `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. |
+| Phase 3 | **Google OAuth client** | Same Firebase/Google Cloud project → APIs & Services: enable the **Drive, Sheets and Calendar** APIs. Set up the OAuth consent screen (External, Testing) and add your Google account as a test user. Create a **Web application** OAuth client with redirect URI `http://localhost:8000/api/integrations/google/callback` (add the Render URL later). You'll get `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. |
 | Phase 4 | **Search API keys** | Web: Tavily (`TAVILY_API_KEY`) or Brave (`BRAVE_API_KEY`). Shopping: SerpAPI (`SERPAPI_KEY`). These are paid, with free tiers. |
 | Phase 6 | VAPID / FCM | From Firebase Cloud Messaging (same project). |
 | Deploy | Render + Vercel accounts | Render paid instance recommended (no sleep). |

@@ -8,14 +8,13 @@ which every tool reads to get the caller's UserStore.
 from __future__ import annotations
 
 from contextvars import ContextVar
-from typing import Annotated, Any
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import Field
 
 from auth import Session
 from store import UserStore
-from tools import OrderItem, run_tool
+from tools import run_tool
 
 current_session: ContextVar[Session | None] = ContextVar("current_session", default=None)
 
@@ -23,8 +22,8 @@ mcp = MCPServer(
     name="sabi",
     title="Sabi — multilingual Nigerian assistant tools",
     instructions=(
-        "Tools for a Nigerian Pidgin/English/Yoruba/Hausa/Igbo assistant: orders, notes, job applications, email. "
-        "Confirm details with the user before create_order or send_email. Never invent details."
+        "Tools for a Nigerian Pidgin/English/Yoruba/Hausa/Igbo assistant: notes and reminders, job applications, email. "
+        "Confirm details with the user before send_email. Never invent details."
     ),
 )
 
@@ -35,27 +34,6 @@ async def _call(name: str, **kwargs: Any) -> dict[str, Any]:
         raise PermissionError("No authenticated session")
     args = {k: v for k, v in kwargs.items() if v is not None}
     return await run_tool(UserStore(sess.uid), name, args, "mcp", {"chat_id": sess.chat_id})
-
-
-@mcp.tool(description="Create an order. Only call after the user has confirmed the details.")
-async def create_order(
-    items: Annotated[list[OrderItem], Field(description="Items with name and quantity")],
-    customer_name: str | None = None,
-    delivery_address: str | None = None,
-    delivery_time: Annotated[str | None, Field(description="Delivery time exactly as said, e.g. '7pm'")] = None,
-) -> dict[str, Any]:
-    return await _call(
-        "create_order",
-        items=[i.model_dump() if hasattr(i, "model_dump") else i for i in items],
-        customer_name=customer_name,
-        delivery_address=delivery_address,
-        delivery_time=delivery_time,
-    )
-
-
-@mcp.tool(description="List the user's most recent orders, optionally filtered by status.")
-async def list_orders(status: str | None = None, limit: int = 10) -> dict[str, Any]:
-    return await _call("list_orders", status=status, limit=limit)
 
 
 @mcp.tool(description="Save a note or reminder. remind_at is an ISO 8601 datetime string.")

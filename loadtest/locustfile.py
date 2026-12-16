@@ -17,8 +17,6 @@ from locust import HttpUser, between, task
 
 SECRET = os.getenv("SABI_TOOL_SECRET", "")
 BEARER = os.getenv("SABI_BEARER", "")
-FOODS = ["jollof rice", "fried rice", "chicken", "suya", "puff puff", "zobo", "amala", "pounded yam", "egusi soup"]
-PLACES = ["Bariga", "Yaba", "Akoka", "Surulere", "Ikeja", "Lekki", "Ajah", "Ikorodu"]
 
 
 class AgentToolCalls(HttpUser):
@@ -39,18 +37,13 @@ class AgentToolCalls(HttpUser):
             if r.status_code != 200 or not r.json().get("ok"):
                 r.failure(f"{r.status_code} {r.text[:120]}")
 
-    @task(4)
-    def create_order(self):
-        items = [{"name": random.choice(FOODS), "quantity": random.randint(1, 4)} for _ in range(random.randint(1, 3))]
-        self.tool("create_order", {"items": items, "delivery_address": random.choice(PLACES), "delivery_time": "7pm"})
-
-    @task(3)
+    @task(5)
     def save_note(self):
         self.tool("save_note", {"text": "Restock pepper from Mile 12", "remind_at": "2026-12-18T09:00:00+01:00"})
 
-    @task(2)
-    def list_orders(self):
-        self.tool("list_orders", {})
+    @task(3)
+    def list_notes(self):
+        self.tool("list_notes", {})
 
     @task(1)
     def track_application(self):

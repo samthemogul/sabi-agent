@@ -3,7 +3,7 @@ rules_version = '2';
 // Sabi security model
 // - Everything a user owns lives under users/{uid}; only that user can read it.
 // - Chats and chat messages are written by the app directly (owner only, validated shape).
-// - Business data (orders, notes, applications, sales, reports, activity) is written ONLY by the
+// - Library/business data (notes, applications, docs, emails, sales, reports, activity) is written ONLY by the
 //   backend (Admin SDK bypasses rules), so every write is validated, logged and rate-limited.
 // - integrations/* holds encrypted OAuth tokens: never readable from a client.
 service cloud.firestore {
@@ -17,26 +17,37 @@ service cloud.firestore {
       allow write: if false;
 
       match /chats/{chatId} {
+        function validChat(d) {
+          return d.keys().hasOnly(['title', 'pinned', 'folder', 'archived', 'language', 'createdAt',
+                                   'updatedAt', 'lastMessagePreview', 'searchText', 'messageCount'])
+            && d.title is string && d.title.size() <= 120
+            && (!('folder' in d) || d.folder == null || (d.folder is string && d.folder.size() <= 40))
+            && (!('pinned' in d) || d.pinned is bool)
+            && (!('archived' in d) || d.archived is bool)
+            && (!('lastMessagePreview' in d) || (d.lastMessagePreview is string && d.lastMessagePreview.size() <= 300))
+            && (!('searchText' in d) || (d.searchText is string && d.searchText.size() <= 8000));
+        }
         allow read: if isOwner(uid);
-        allow create, update: if isOwner(uid)
-          && request.resource.data.keys().hasOnly(
-               ['title', 'pinned', 'folder', 'archived', 'language', 'createdAt', 'updatedAt', 'lastMessagePreview'])
-          && request.resource.data.title is string
-          && request.resource.data.title.size() <= 120;
-        allow delete: if false; // via backend so messages are deleted too
+        allow create, update: if isOwner(uid) && validChat(request.resource.data);
+        allow delete: if false; // DELETE /api/chats/{id} removes the chat and its messages together
 
         match /messages/{messageId} {
           allow read: if isOwner(uid);
           allow create: if isOwner(uid)
+            && request.resource.data.keys().hasOnly(
+                 ['kind', 'role', 'text', 'via', 'tool', 'callId', 'ok', 'result', 'error', 'tone', 'createdAt'])
             && request.resource.data.kind in ['text', 'tool', 'notice', 'options', 'products']
-            && (!('text' in request.resource.data) || request.resource.data.text.size() <= 20000);
+            && (!('text' in request.resource.data) || (request.resource.data.text is string
+                && request.resource.data.text.size() <= 20000))
+            && request.resource.data.createdAt is timestamp;
+          // Messages are an append-only transcript.
           allow update, delete: if false;
         }
       }
 
       match /{collection}/{docId} {
         allow read: if isOwner(uid)
-          && collection in ['orders', 'notes', 'applications', 'sales', 'reports', 'activity'];
+          && collection in ['notes', 'applications', 'docs', 'emails', 'sales', 'reports', 'activity'];
         allow write: if false;
       }
     }

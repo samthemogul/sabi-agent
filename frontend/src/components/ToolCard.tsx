@@ -4,8 +4,6 @@ import type { ChatItem } from '../lib/useSabiChat'
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
 const META: Record<string, { icon: string; title: string }> = {
-  create_order: { icon: '🛍️', title: 'Order placed' },
-  list_orders: { icon: '📋', title: 'Checked orders' },
   save_note: { icon: '📝', title: 'Note saved' },
   list_notes: { icon: '📒', title: 'Checked notes' },
   track_application: { icon: '💼', title: 'Application tracked' },
@@ -18,15 +16,6 @@ const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? St
 
 function Body({ tool, r }: { tool: string; r: Record<string, unknown> }) {
   switch (tool) {
-    case 'create_order':
-      return (
-        <>
-          <p className="font-medium">{str(r.summary)}</p>
-          <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-            <span className="capitalize">{str(r.status)}</span>
-          </p>
-        </>
-      )
     case 'save_note':
       return (
         <>

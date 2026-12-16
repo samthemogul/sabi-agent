@@ -1,42 +1,26 @@
 import { useConversation } from '@elevenlabs/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { appendMessage, useMessages, type Chat, type ChatItem, type NewChatItem } from './chats'
 import { db } from './firebase'
 import { languageByCode, voiceGreeting, type LanguageCode } from './languages'
 
-export const AGENT_ID = (import.meta.env.VITE_ELEVENLABS_AGENT_ID as string | undefined) || undefined
+export type { ChatItem } from './chats'
 
-export type ChatItem =
-  | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice' }
-  | { kind: 'tool'; id: string; callId: string; tool: string; ok: boolean; result?: Record<string, unknown>; error?: string }
-  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+export const AGENT_ID = (import.meta.env.VITE_ELEVENLABS_AGENT_ID as string | undefined) || undefined
 
 export type Mode = 'idle' | 'text' | 'voice'
 
-const uid = () => Math.random().toString(36).slice(2, 10)
-const newChatId = () => crypto.randomUUID().replace(/-/g, '')
+const localId = () => `local-${Math.random().toString(36).slice(2, 10)}`
+const langKey = (userId: string) => `sabi.lang.${userId}`
 
-interface Stored {
-  items: ChatItem[]
-  language: LanguageCode
-  chatId: string
-}
-
-// Per-account key so two people sharing a phone never see each other's chat.
-const storageKey = (userId: string) => `sabi.chat.v2.${userId}`
-
-function loadStored(userId: string): Stored {
+function loadLanguage(userId: string): LanguageCode {
   try {
-    const raw = localStorage.getItem(storageKey(userId))
-    if (raw) {
-      const s = JSON.parse(raw) as Partial<Stored>
-      return { items: s.items ?? [], language: s.language ?? 'auto', chatId: s.chatId ?? newChatId() }
-    }
+    return (localStorage.getItem(langKey(userId)) as LanguageCode) || 'auto'
   } catch {
-    /* storage unavailable: start fresh */
+    return 'auto'
   }
-  return { items: [], language: 'auto', chatId: newChatId() }
 }
 
 /** Tool results arrive as a JSON string; webhook tools wrap them in {ok, result|error}, MCP in {content:[{text}]}. */
@@ -53,11 +37,12 @@ function parseToolResult(raw: string): { ok: boolean; result?: Record<string, un
     if (typeof data?.ok === 'boolean') return { ok: data.ok, result: data.result, error: data.error }
     return { ok: true, result: data }
   } catch {
-    return { ok: true }
+    // Non-JSON payloads are transport errors (e.g. "Error code: 401"): keep the card, hide the jargon.
+    return { ok: false, error: 'It didn’t go through.' }
   }
 }
 
-/** Compact transcript handed to a new session so text ⇄ voice switches keep context. */
+/** Compact transcript handed to a new session so the agent keeps context across sessions and devices. */
 function historyFor(items: ChatItem[]): string {
   const lines = items.slice(-24).flatMap((i) => {
     if (i.kind === 'text') return [`${i.role === 'user' ? 'User' : 'Sabi'}: ${i.text}`]
@@ -79,98 +64,146 @@ function localTime(): string {
   return `${when} (${Intl.DateTimeFormat().resolvedOptions().timeZone}, UTC${sign}${hh}:${mm})`
 }
 
-export function useSabiChat(userId: string) {
-  const stored = useRef(loadStored(userId)).current
-  const [items, setItems] = useState<ChatItem[]>(stored.items)
-  const [language, setLanguageState] = useState<LanguageCode>(stored.language)
-  const [chatId, setChatId] = useState(stored.chatId)
+/**
+ * One chat's conversation with Sabi. The transcript lives in Firestore (synced across devices);
+ * a text or voice ElevenLabs session is opened on demand and bound to this chat's id.
+ */
+export function useSabiChat(userId: string, chatId: string, chat: Chat | undefined) {
+  const { items: persisted, loaded } = useMessages(userId, chatId)
+  const [notices, setNotices] = useState<ChatItem[]>([]) // transient, not persisted
+  const [language, setLanguageState] = useState<LanguageCode>(() => loadLanguage(userId))
   const [mode, setMode] = useState<Mode>('idle')
   const [waiting, setWaiting] = useState(false)
 
-  const itemsRef = useRef(items)
-  itemsRef.current = items
-  const pending = useRef<string[]>([]) // typed before the session was connected
-  const nextStart = useRef<Exclude<Mode, 'idle'> | null>(null) // session to open once the current one has closed
+  // Refs read from SDK callbacks (which outlive renders).
+  const itemsRef = useRef<ChatItem[]>([])
+  const chatRef = useRef(chat)
+  const modeRef = useRef<Mode>('idle')
+  const sessionChat = useRef<string | null>(null) // chat the live session writes into
+  const created = useRef(new Set<string>()) // chats we've created this session (before the snapshot catches up)
+  const recentSent = useRef<string[]>([]) // typed texts, to drop the SDK's echo of them
+  const seenCalls = useRef(new Set<string>())
+  // Messages typed before their chat's session connected, tagged with the chat they belong to.
+  const pending = useRef<{ chat: string; text: string }[]>([])
+  const nextStart = useRef<Exclude<Mode, 'idle'> | null>(null)
+  const waitingRef = useRef(false)
+  const closeWhenIdle = useRef<number | null>(null) // timer id while a background reply is awaited
 
-  const push = useCallback((item: ChatItem) => setItems((prev) => [...prev, item]), [])
+  useEffect(() => {
+    itemsRef.current = persisted
+    chatRef.current = chat
+    modeRef.current = mode
+    waitingRef.current = waiting
+  })
 
-  const fillToolFromLog = useCallback(async (callId: string, tool: string) => {
-    try {
+  const endBackgroundSession = () => {
+    if (closeWhenIdle.current === null) return
+    window.clearTimeout(closeWhenIdle.current)
+    closeWhenIdle.current = null
+    convRef.current.endSession()
+  }
+
+  const notify = useCallback((text: string, tone: 'info' | 'error' = 'error') => {
+    setNotices((n) => [...n.slice(-4), { kind: 'notice', id: localId(), text, tone, createdAt: new Date() }])
+  }, [])
+
+  /** Persist into the chat that owns the session (late events after a switch still land correctly). */
+  const write = useCallback(
+    (item: NewChatItem, target?: string) => {
+      const cid = target ?? sessionChat.current ?? chatId
+      const known = cid === chatId ? chatRef.current : undefined
+      const exists = known ?? (created.current.has(cid) ? ({ title: '', searchText: '' } as Chat) : undefined)
+      created.current.add(cid)
+      appendMessage(userId, cid, item, exists).catch((e) => notify(`Couldn’t save message: ${(e as Error).message}`))
+    },
+    [userId, chatId, notify],
+  )
+
+  const fillToolFromLog = useCallback(
+    async (callId: string, tool: string, target: string | null) => {
       // Fallback when ElevenLabs didn't send the full tool payload: read our own activity log.
-      const snap = await getDocs(query(collection(db, 'users', userId, 'activity'), orderBy('createdAt', 'desc'), limit(5)))
-      const row = snap.docs.map((d) => d.data()).find((r) => r.tool === tool)
-      if (!row) return
-      setItems((prev) =>
-        prev.map((i) =>
-          i.kind === 'tool' && i.callId === callId && !i.result && !i.error
-            ? { ...i, ok: row.success, result: row.result ?? undefined, error: row.error ?? undefined }
-            : i,
-        ),
+      let row: Record<string, unknown> | undefined
+      try {
+        const snap = await getDocs(query(collection(db, 'users', userId, 'activity'), orderBy('createdAt', 'desc'), limit(5)))
+        row = snap.docs.map((d) => d.data()).find((r) => r.tool === tool)
+      } catch {
+        /* minimal card below */
+      }
+      write(
+        { kind: 'tool', callId, tool, ok: row ? !!row.success : true, result: (row?.result as Record<string, unknown>) ?? undefined, error: (row?.error as string) ?? undefined },
+        target ?? undefined,
       )
-    } catch {
-      /* card stays minimal */
-    }
-  }, [userId])
+    },
+    [userId, write],
+  )
 
+  const convRef = useRef<ReturnType<typeof useConversation> | null>(null) as React.MutableRefObject<ReturnType<typeof useConversation>>
   const conversation = useConversation({
     onMessage: (m) => {
       const role = m.role ?? (m.source === 'ai' ? 'agent' : 'user')
+      const text = m.message?.trim()
+      if (!text) return
       if (role === 'agent') {
         setWaiting(false)
+        // A reply for a chat the user has left: save it there, then close that session.
+        if (closeWhenIdle.current !== null) window.setTimeout(endBackgroundSession, 1500)
       } else {
-        // Our own typed messages are already in the list; only voice transcripts are new.
-        const last = [...itemsRef.current].reverse().find((i) => i.kind === 'text' && i.role === 'user')
-        if (last && last.kind === 'text' && last.text.trim() === m.message.trim()) return
+        const i = recentSent.current.indexOf(text)
+        if (i !== -1) {
+          recentSent.current.splice(i, 1) // the SDK echoing a message we already saved
+          return
+        }
       }
-      if (!m.message?.trim()) return
-      push({ kind: 'text', id: uid(), role, text: m.message, via: nextModeRef.current === 'voice' ? 'voice' : 'text' })
+      write({ kind: 'text', role, text: m.message, via: modeRef.current === 'voice' ? 'voice' : 'text' })
     },
     onAgentToolResponse: (t) => {
+      if (seenCalls.current.has(t.tool_call_id)) return
+      seenCalls.current.add(t.tool_call_id)
       const full = 'full_tool_result' in t ? (t.full_tool_result as string) : undefined
-      const parsed = full ? parseToolResult(full) : { ok: !t.is_error }
-      setItems((prev) => {
-        const idx = prev.findIndex((i) => i.kind === 'tool' && i.callId === t.tool_call_id)
-        const card: ChatItem = { kind: 'tool', id: uid(), callId: t.tool_call_id, tool: t.tool_name, ...parsed }
-        if (idx === -1) return [...prev, card]
-        const next = [...prev]
-        next[idx] = { ...card, id: prev[idx].id }
-        return next
-      })
-      if (!full) void fillToolFromLog(t.tool_call_id, t.tool_name)
+      if (full) write({ kind: 'tool', callId: t.tool_call_id, tool: t.tool_name, ...parseToolResult(full) })
+      else void fillToolFromLog(t.tool_call_id, t.tool_name, sessionChat.current)
     },
     onConnect: () => {
-      for (const text of pending.current.splice(0)) conversation.sendUserMessage(text)
+      const mine = pending.current.filter((p) => p.chat === sessionChat.current)
+      pending.current = pending.current.filter((p) => p.chat !== sessionChat.current)
+      for (const p of mine) conversation.sendUserMessage(p.text)
     },
     onDisconnect: () => {
+      if (closeWhenIdle.current !== null) window.clearTimeout(closeWhenIdle.current)
+      closeWhenIdle.current = null
       setWaiting(false)
+      setMode('idle')
+      seenCalls.current.clear()
       const queued = nextStart.current
       nextStart.current = null
-      setMode('idle')
       if (queued) setTimeout(() => void open(queued), 50)
+      else sessionChat.current = null
     },
     onError: (message) => {
       setWaiting(false)
-      push({ kind: 'notice', id: uid(), text: `Connection problem: ${String(message)}`, tone: 'error' })
+      notify(`Connection problem: ${String(message)}`)
     },
   })
 
-  const nextModeRef = useRef<Mode>('idle')
-  nextModeRef.current = mode
+  useEffect(() => {
+    convRef.current = conversation
+  })
 
   const open = useCallback(
     async (target: Exclude<Mode, 'idle'>) => {
       if (!AGENT_ID) return
       setMode(target)
-      // Signed, short-lived token tying this conversation to this user. Passed as a `secret__`
-      // variable: ElevenLabs puts it in the tool request header and never shows it to the LLM.
+      sessionChat.current = chatId
+      // Signed, short-lived token tying this conversation to this user and chat. Passed as a
+      // `secret__` variable: ElevenLabs puts it in the tool request header, never in the LLM prompt.
       let sessionToken: string
       try {
         sessionToken = (await api.createSession(chatId)).session_token
       } catch (e) {
         setMode('idle')
         setWaiting(false)
-        pending.current = []
-        push({ kind: 'notice', id: uid(), text: `Couldn’t start a session: ${(e as Error).message}`, tone: 'error' })
+        pending.current = pending.current.filter((p) => p.chat !== chatId)
+        notify(`Couldn’t start a session: ${(e as Error).message}`)
         return
       }
       conversation.startSession({
@@ -188,39 +221,72 @@ export function useSabiChat(userId: string) {
       })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [language, chatId],
+    [language, chatId, notify],
   )
+
+  // Each session is bound to one chat. Leaving a chat ends its session, except when a text reply
+  // is still on its way: then the session stays open in the background until the reply is saved
+  // into that chat (max 20 s), like ChatGPT finishing an answer after you switch away.
+  useEffect(() => {
+    const leaving = chatId
+    return () => {
+      nextStart.current = null
+      setNotices([])
+      setWaiting(false)
+      if (convRef.current.status === 'disconnected') {
+        pending.current = pending.current.filter((p) => p.chat !== leaving)
+        return
+      }
+      if (waitingRef.current && modeRef.current === 'text') {
+        // Keep this chat's queued message: the session will send it on connect and save the reply.
+        closeWhenIdle.current = window.setTimeout(() => {
+          closeWhenIdle.current = null
+          convRef.current.endSession()
+        }, 20_000)
+      } else {
+        pending.current = pending.current.filter((p) => p.chat !== leaving)
+        convRef.current.endSession()
+      }
+    }
+  }, [chatId])
 
   const send = useCallback(
     (raw: string) => {
       const text = raw.trim()
       if (!text) return
-      push({ kind: 'text', id: uid(), role: 'user', text, via: 'text' })
       if (!AGENT_ID) {
-        push({ kind: 'notice', id: uid(), text: 'The voice agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).', tone: 'error' })
+        notify('The agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).')
         return
       }
+      recentSent.current = [...recentSent.current.slice(-9), text]
+      write({ kind: 'text', role: 'user', text, via: 'text' }, chatId)
       setWaiting(true)
-      if (conversation.status === 'connected') {
+      if (conversation.status === 'connected' && sessionChat.current === chatId) {
         conversation.sendUserMessage(text)
+      } else if (conversation.status !== 'disconnected' && sessionChat.current !== chatId) {
+        // Another chat's session is open. One conversation at a time, so queue ours and open it
+        // when that one closes: right after its background reply lands, or immediately if idle.
+        pending.current.push({ chat: chatId, text })
+        nextStart.current = 'text'
+        if (closeWhenIdle.current === null) conversation.endSession()
       } else {
-        pending.current.push(text)
+        pending.current.push({ chat: chatId, text })
         if (conversation.status !== 'connecting') void open('text')
       }
     },
-    [conversation, open, push],
+    [conversation, open, write, notify, chatId],
   )
 
   const startVoice = useCallback(async () => {
     if (!AGENT_ID) {
-      push({ kind: 'notice', id: uid(), text: 'The voice agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).', tone: 'error' })
+      notify('The agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).')
       return
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       stream.getTracks().forEach((t) => t.stop())
     } catch {
-      push({ kind: 'notice', id: uid(), text: 'Allow microphone access to talk to Sabi.', tone: 'error' })
+      notify('Allow microphone access to talk to Sabi.')
       return
     }
     if (conversation.status === 'connected' || conversation.status === 'connecting') {
@@ -229,7 +295,7 @@ export function useSabiChat(userId: string) {
     } else {
       void open('voice')
     }
-  }, [conversation, open, push])
+  }, [conversation, open, notify])
 
   const stopVoice = useCallback(() => {
     nextStart.current = null
@@ -239,6 +305,11 @@ export function useSabiChat(userId: string) {
   const setLanguage = useCallback(
     (code: LanguageCode) => {
       setLanguageState(code)
+      try {
+        localStorage.setItem(langKey(userId), code)
+      } catch {
+        /* ignore */
+      }
       if (conversation.status === 'connected') {
         const name = languageByCode(code).promptName
         conversation.sendContextualUpdate(
@@ -246,28 +317,15 @@ export function useSabiChat(userId: string) {
         )
       }
     },
-    [conversation],
+    [conversation, userId],
   )
 
-  const reset = useCallback(() => {
-    nextStart.current = null
-    pending.current = []
-    if (conversation.status !== 'disconnected') conversation.endSession()
-    setItems([])
-    setChatId(newChatId())
-    setWaiting(false)
-  }, [conversation])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey(userId), JSON.stringify({ items: items.slice(-200), language, chatId }))
-    } catch {
-      /* ignore */
-    }
-  }, [items, language, chatId, userId])
+  const items = useMemo(() => [...persisted, ...notices], [persisted, notices])
 
   return {
+    chatId,
     items,
+    loaded,
     mode,
     waiting,
     language,
@@ -281,7 +339,6 @@ export function useSabiChat(userId: string) {
     startVoice,
     stopVoice,
     setLanguage,
-    reset,
   }
 }
 

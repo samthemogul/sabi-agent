@@ -4,12 +4,14 @@ Routes
   GET   /health
   GET   /api/me                       profile (creates it on first sign-in)        [Firebase ID token]
   POST  /api/sessions                 mint a session token for one conversation   [Firebase ID token]
-  PATCH /api/orders/{id}              change order status from the app            [Firebase ID token]
+  PATCH /api/library/{col}/{id}       edit a Library item (reminder done, app status) [Firebase ID token]
+  DELETE /api/library/{col}/{id}      delete a Library item (note, reminder, application) [Firebase ID token]
+  DELETE /api/chats/{id}              delete a chat and all its messages          [Firebase ID token]
   GET   /tools                        tool catalogue (schemas)
   POST  /tools/{tool_name}            ElevenLabs server-tool webhooks             [X-Sabi-Secret + X-Sabi-Session]
   *     /mcp                          MCP streamable HTTP (same tools)             [X-Sabi-Secret + session as Bearer]
 
-App *reads* (orders, notes, activity...) don't go through this API at all: the browser subscribes
+App *reads* (notes, applications, activity...) don't go through this API at all: the browser subscribes
 to Firestore directly under security rules (firestore.rules), so there is no polling load here.
 """
 
@@ -91,22 +93,51 @@ async def create_session(body: SessionRequest, user: User = Depends(current_user
     return {"session_token": token, "expires_at": sess.exp}
 
 
-class StatusUpdate(BaseModel):
-    status: str
+LIBRARY_DELETABLE = {"notes", "applications"}
 
 
-@app.patch("/api/orders/{order_id}")
-async def update_order(order_id: str, body: StatusUpdate, user: User = Depends(current_user)) -> dict[str, Any]:
+def _check_library(collection: str, item_id: str, deletable: bool = False) -> None:
+    allowed = LIBRARY_DELETABLE if deletable else set(tools.LIBRARY_EDITS)
+    if collection not in allowed:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not item_id.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="Invalid id")
+
+
+@app.patch("/api/library/{collection}/{item_id}")
+async def edit_library(collection: str, item_id: str, changes: dict[str, Any] = Body(...),
+                       user: User = Depends(current_user)) -> dict[str, Any]:
+    _check_library(collection, item_id)
     store = UserStore(user.uid)
-    entry = {"tool": "update_order_status", "source": "app",
-             "inputSummary": f'{{"order_id": "{order_id}", "status": "{body.status}"}}'}
+    entry = {"tool": f"edit_{collection[:-1]}", "source": "app", "inputSummary": tools._summarise({"id": item_id, **changes})}  # noqa: SLF001
     try:
-        order = await tools.set_order_status(store, order_id, body.status)
+        item = await tools.edit_library_item(store, collection, item_id, changes)
     except tools.ToolError as exc:
         await store.log_activity({**entry, "success": False, "error": str(exc)})
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await store.log_activity({**entry, "success": True})
-    return order
+    return item
+
+
+@app.delete("/api/library/{collection}/{item_id}")
+async def delete_library(collection: str, item_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    _check_library(collection, item_id, deletable=True)
+    store = UserStore(user.uid)
+    await store.col(collection).document(item_id).delete()
+    await store.log_activity({"tool": f"delete_{collection[:-1]}", "source": "app",
+                              "inputSummary": tools._summarise({"id": item_id}), "success": True})  # noqa: SLF001
+    return {"ok": True}
+
+
+@app.delete("/api/chats/{chat_id}")
+async def delete_chat(chat_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Recursive delete (chat + messages). Clients can't delete directly: rules forbid it, so a chat
+    is never left half-deleted with orphaned messages. Notes/applications made in the chat are
+    Library items and are kept."""
+    if not chat_id.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="Invalid chat id")
+    deleted = await UserStore(user.uid).delete_chat(chat_id)
+    return {"ok": True, "deleted_messages": deleted}
 
 
 # ---------------------------------------------------------------- agent tools (webhooks)

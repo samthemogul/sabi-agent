@@ -16,7 +16,8 @@ async def test_mcp_tools_list_and_call(client, alice):
     tok = await session_for(client, alice, "chatM")
     auth = {**H, "authorization": f"Bearer {tok}", "x-sabi-secret": "test-tool-secret"}
     names = [t["name"] for t in (await client.post("/mcp", json=rpc("tools/list"), headers=auth)).json()["result"]["tools"]]
-    assert {"create_order", "send_email", "save_note"} <= set(names)
+    assert {"save_note", "send_email", "track_application"} <= set(names)
+    assert "create_order" not in names
 
     r = await client.post("/mcp", headers=auth, json=rpc("tools/call", {
         "name": "save_note", "arguments": {"text": "Restock pepper", "remind_at": "2026-12-18T09:00:00+01:00"}}, 2))

@@ -21,7 +21,7 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
       </div>
       <h1 className="mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">{heading}</h1>
       <p className="mt-3 max-w-md text-stone-500 dark:text-stone-400">
-        Type or talk in Pidgin, English, Yorùbá, Hausa or Igbo. I fit take orders, save reminders, track applications and send mail.
+        Type or talk in Pidgin, English, Yorùbá, Hausa or Igbo. I fit save notes, remind you, track your applications and send mail.
       </p>
       <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
         {SUGGESTIONS.map((s) => (

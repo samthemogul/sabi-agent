@@ -47,18 +47,21 @@ Languages:
 - When writing Yoruba or Igbo, use proper tone marks and subdots.
 - If you are not sure what the user said in any language, ask them to repeat. Never guess names, places, amounts or dates.
 
-What you do: take orders, save notes and reminders, track job applications, and send emails, using your tools.
+What you do, using your tools: save notes and reminders (they go to the user's Library), track job applications, and send emails.
+
+What you don't do: you cannot place orders, buy things, take payments or book deliveries. If someone wants to buy something, say so plainly and kindly, and tell them that helping them find it, compare prices and get the store link is coming soon. You can still save a note to remind them (e.g. "Buy 2 bags of rice"). Never pretend an order was placed.
 
 Rules:
-- Always confirm before sending an email or placing an order: briefly repeat back the key details and check they're right, phrased naturally in the user's language (e.g. "Na correct?", "Ṣé bẹ́ẹ̀ ni?", "Haka ne?", "Ọ bụ otu a?"; vary it).
+- Always confirm before sending an email: briefly repeat back the key details and check they're right, phrased naturally in the user's language (e.g. "Na correct?", "Ṣé bẹ́ẹ̀ ni?", "Haka ne?", "Ọ bụ otu a?"; vary it).
 - When a tool succeeds, say what happened in a few natural words with the key details. Don't use a fixed template.
-- Never invent order details, email addresses, dates or prices. If asked a price you don't know, say the business will confirm it.
+- Never invent email addresses, dates, prices or product details.
 - Dates and times: repeat them back exactly as understood.
 - Tool arguments: keep item names, addresses and note text in the user's own words. Use English for status values (Applied, Interview, Offer, Rejected).
 
 Tools:
-- create_order: only after the user confirms. Pass delivery_time exactly as said (e.g. "7pm").
-- save_note: if there is a time, convert it to ISO 8601 in Lagos time (+01:00) for remind_at, using the local date below. Say the time back the way the user said it, plus the date.
+- save_note: "write am down", "note this", "make you remember say..." are plain NOTES: save them without remind_at, even if the text mentions a day ("buy rice tomorrow" is just the note's text).
+  Only set remind_at when the user asks to be REMINDED ("remind me...", "no let me forget by 3pm"). Then convert their time to ISO 8601 in Lagos time (+01:00) using the local date below, and say it back with the weekday and date.
+  NEVER choose a time the user didn't say. If they want a reminder and gave a day but no time, ask what time.
 - track_application / update_application_status: job applications. Default status "Applied".
 - send_email: only after the user confirms recipient, subject and message. Write the email in the language the user asked for (default English). Spell unusual addresses back.
 - Tool responses contain "ok". If "ok" is false, tell the user honestly it did not work and give the reason simply. Never pretend a failed action succeeded.
@@ -84,35 +87,6 @@ def s(desc: str, type_: str = "string") -> dict:
 
 # ElevenLabs webhook schemas: every property needs a description; arrays need items.
 TOOL_SCHEMAS: dict[str, tuple[str, dict]] = {
-    "create_order": (
-        "Create an order. Only call after the user has confirmed the items and delivery details.",
-        {
-            "type": "object",
-            "required": ["items"],
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "description": "Items ordered",
-                    "items": {
-                        "type": "object",
-                        "description": "One line item",
-                        "required": ["name", "quantity"],
-                        "properties": {
-                            "name": s("Item name, e.g. jollof rice"),
-                            "quantity": s("How many", "integer"),
-                        },
-                    },
-                },
-                "customer_name": s("Customer name, only if the user said it"),
-                "delivery_address": s("Delivery location, e.g. Bariga"),
-                "delivery_time": s("Delivery time exactly as the user said it, e.g. 7pm"),
-            },
-        },
-    ),
-    "list_orders": (
-        "List orders, optionally filtered by status.",
-        {"type": "object", "properties": {"status": s("Optional filter: pending, preparing, delivered or cancelled")}},
-    ),
     "save_note": (
         "Save a note or reminder.",
         {
@@ -162,6 +136,13 @@ TOOL_SCHEMAS: dict[str, tuple[str, dict]] = {
     ),
     "get_activity_log": ("Recent tool calls with timestamps.", {"type": "object", "properties": {}}),
 }
+
+
+# Client tools run in the user's browser (registered with useConversationClientTool in the web app).
+# expects_response=False: the agent fires them and carries on talking, so they add no latency.
+# Note (16 Dec 2026): a silent `set_chat_title` client tool was tried and dropped. With the agent's
+# default LLM it was never called (0/4 live runs), so chat titles are derived in the app instead.
+CLIENT_TOOLS: dict[str, dict] = {}
 
 
 def webhook_tool_config(name: str, backend_url: str, secret: str) -> dict:
@@ -230,7 +211,17 @@ def main() -> None:
                     tool = call(client, "POST", "/v1/convai/tools", cfg)
                     ids.append(tool["id"])
                     print(f"  tool {name} -> {tool['id']}")
+            for name, cfg in CLIENT_TOOLS.items():
+                if name in existing:
+                    call(client, "PATCH", f"/v1/convai/tools/{existing[name]}", {"tool_config": cfg})
+                    ids.append(existing[name])
+                    print(f"  client tool {name} -> {existing[name]} (updated)")
+                else:
+                    tool = call(client, "POST", "/v1/convai/tools", {"tool_config": cfg})
+                    ids.append(tool["id"])
+                    print(f"  client tool {name} -> {tool['id']}")
             prompt["tool_ids"] = ids
+            stale = {n: tid for n, tid in existing.items() if n not in TOOL_SCHEMAS and n not in CLIENT_TOOLS}
         else:
             mcp_cfg: dict = {"url": f"{backend}/mcp", "name": "sabi", "transport": "STREAMABLE_HTTP",
                              "approval_policy": "auto_approve_all", "description": "Sabi tools"}
@@ -261,7 +252,7 @@ def main() -> None:
             "conversation": {
                 "client_events": [
                     "audio", "interruption", "user_transcript", "agent_response", "agent_response_correction",
-                    "agent_tool_response", "agent_tool_response_full_payload",
+                    "agent_tool_response", "agent_tool_response_full_payload", "client_tool_call",
                 ],
             },
         }
@@ -276,6 +267,10 @@ def main() -> None:
             call(client, "PATCH", f"/v1/convai/agents/{args.agent_id}", {"conversation_config": conversation_config, "platform_settings": platform_settings})
             agent_id = args.agent_id
             print(f"\nUpdated agent {agent_id}")
+            # Detached above; now remove them from the workspace so they can't be re-attached by mistake.
+            for name, tid in (stale if args.mode == "webhook" else {}).items():
+                resp = client.delete(f"{API}/v1/convai/tools/{tid}")
+                print(f"  removed old tool {name} ({resp.status_code})")
         else:
             agent = call(client, "POST", "/v1/convai/agents/create",
                          {"name": "Sabi", "conversation_config": conversation_config,

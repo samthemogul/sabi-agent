@@ -7,11 +7,11 @@ export function LanguagePicker({ value, onChange }: { value: LanguageCode; onCha
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as LanguageCode)}
-        className="appearance-none rounded-full border border-stone-200 bg-white py-1.5 pl-3 pr-8 text-sm font-medium outline-none hover:border-stone-300 focus:border-brand-500 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
+        className="appearance-none rounded-full border border-stone-200 bg-white py-1.5 pl-2.5 pr-7 text-sm font-medium sm:pl-3 sm:pr-8 outline-none hover:border-stone-300 focus:border-brand-500 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
       >
         {LANGUAGES.map((l) => (
-          <option key={l.code} value={l.code}>
-            {l.code === 'auto' ? '🌍 Auto-detect' : l.label}
+          <option key={l.code} value={l.code} title={l.code === "auto" ? "Follow whatever language I use" : undefined}>
+            {l.code === 'auto' ? '🌍 Auto' : l.label}
             {l.voice ? '' : ' (text)'}
           </option>
         ))}

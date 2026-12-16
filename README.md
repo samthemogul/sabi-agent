@@ -1,16 +1,17 @@
 # Sabi: talk am, Sabi go do am
 
-**Sabi** is a chat assistant for Nigerian small businesses and students. You can type to it or talk
-to it, in Nigerian Pidgin, English, Yorùbá, Hausa or Igbo. It takes orders, saves notes and reminders,
-tracks job applications, and sends email. Every action shows up as a card in the chat, and an
-Activity drawer shows the live database and every tool call.
+**Sabi** is a chat assistant for everyday Nigerians: traders, students, job seekers. You can type to
+it or talk to it, in Nigerian Pidgin, English, Yorùbá, Hausa or Igbo. It saves notes and reminders,
+tracks job applications, and sends email. Product research with store links is coming next. Every
+action shows up as a card in the chat and lands in your **Library**: Docs & notes, Reminders,
+Applications, and an Activity log of every tool call.
 
 - **Live demo:** _TODO: Vercel URL_
 - **API:** _TODO: Render URL_ (`/health`, `/tools`, `/mcp`)
 - **60-second video:** _TODO: link_
 
-> "Abeg, order two jollof rice and one chicken, deliver to Bariga by 7pm."
-> → *"Two jollof rice and one chicken, Bariga by 7pm. Na correct?"* → "Yes" → order shows up on the dashboard.
+> "Remind me say I get supervisor meeting Wednesday 3pm."
+> → *"Wednesday, 16 December, 3pm. I go remind you."* → the reminder appears in the Library.
 
 ## Text + voice, one agent
 
@@ -38,7 +39,7 @@ tested per voice and model; tone-marked text works best through the text chat.
 
 Nigerian Pidgin has 75M+ speakers and is one of the most widely spoken languages in West Africa.
 Voice AI barely serves it. Yet Nigerian small businesses already run on voice: WhatsApp voice notes,
-phone orders, "call me when you reach". A voice agent that understands *"abeg, two jollof, Bariga
+phone calls, "call me when you reach". A voice agent that understands *"abeg, remind me say I get meeting
 by 7"* fits how these businesses already work. They don't need to learn a form.
 
 ## Architecture
@@ -54,7 +55,7 @@ There's one tool registry (`backend/tools.py`) and three ways in:
 |---|---|---|
 | MCP (streamable HTTP, stateless) | `POST /mcp` | ElevenLabs MCP integration, Claude Desktop, any MCP client |
 | ElevenLabs server tools (webhooks) | `POST /tools/{name}` | ElevenLabs agent (the default, simplest to wire) |
-| REST | `GET /api/state`, `PATCH /api/orders/{id}` | The dashboard |
+| REST | `/api/sessions`, `/api/library/*`, `/api/chats/*` | The app (reads go straight to Firestore under security rules) |
 
 Every call, on any transport, is validated, executed, and written to `activity_log` with timing
 and success or failure. Full diagram and design notes: [docs/architecture.md](docs/architecture.md).
@@ -63,8 +64,6 @@ and success or failure. Full diagram and design notes: [docs/architecture.md](do
 
 | Tool | What it does |
 |---|---|
-| `create_order` | Create an order (items + quantities, optional customer, address, delivery time). Status starts as `pending`. |
-| `list_orders` | List orders, optionally filtered by status. |
 | `save_note` | Save a note or reminder; `remind_at` is ISO 8601. |
 | `list_notes` | List notes and reminders. |
 | `track_application` | Start tracking a job application (status defaults to `Applied`). |
@@ -72,8 +71,8 @@ and success or failure. Full diagram and design notes: [docs/architecture.md](do
 | `send_email` | Send a real email through Resend (or SMTP). |
 | `get_activity_log` | Recent tool calls with timestamps, success or failure, and duration. |
 
-The agent must **confirm before `create_order` and `send_email`**, and must **never invent**
-order details, addresses, dates, or prices. If a tool fails, the backend returns
+The agent must **confirm before `send_email`**, must **never invent** addresses, dates, times or
+prices, and **does not place orders or buy anything**. If a tool fails, the backend returns
 `{"ok": false, "error": "..."}` and the agent says what went wrong. The failure also shows in red
 in the activity log.
 
@@ -99,8 +98,10 @@ uvicorn main:app --reload --port 8000
 Smoke test:
 
 ```bash
-curl -X POST localhost:8000/tools/create_order -H 'content-type: application/json' \
-  -d '{"items":[{"name":"jollof rice","quantity":2}],"delivery_address":"Bariga","delivery_time":"7pm"}'
+# tool calls need the shared secret + a session token (the app mints one per conversation)
+curl -X POST localhost:8000/tools/save_note -H 'content-type: application/json' \
+  -H "x-sabi-secret: $TOOL_SECRET" -H "x-sabi-session: $SESSION_TOKEN" \
+  -d '{"text":"Restock pepper from Mile 12"}'
 ```
 
 **Frontend:**
@@ -154,8 +155,8 @@ The active build plan (auth + Firestore, chats, Google Workspace, shopping searc
 
 ## What I'd build next
 
-- **WhatsApp integration:** take orders from voice notes. That's where Nigerian SMEs already are.
-- **Payment links:** Paystack/Flutterwave links sent after an order is confirmed.
+- **WhatsApp integration:** talk to Sabi from voice notes. That's where Nigerians already are.
+- **Price alerts:** watch a product Sabi found and get pinged when it drops.
 - **Multi-business tenancy:** auth, one agent per business, their own menu and prices for the agent to quote.
 - **Yoruba, Igbo, Hausa:** plus code-switching between them and Pidgin mid-sentence.
 - **Reminder delivery:** a scheduler that actually calls or messages you at `remind_at`.
