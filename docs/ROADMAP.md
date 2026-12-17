@@ -624,6 +624,38 @@ in our backend is 5–12 ms p50, which doesn't matter here.
 - [ ] At deploy: a Firestore TTL policy on `idempotency.expiresAt`:
       `gcloud firestore fields ttls update expiresAt --collection-group=idempotency --enable-ttl --project sabiagentng`
 
+### Deployed (17 Dec)
+- Backend on Render, Starter, Frankfurt: `https://sabi-api-0h52.onrender.com`. Real Firestore
+  `sabiagentng` (europe-west3), with rules and indexes deployed (`firebase deploy --project prod`).
+- Frontend on Vercel: `https://sabi-ng.vercel.app`. Explicit SPA rewrites (`/c/:id`, `/library`,
+  `/connectors` → `/`; the `/((?!…))` regex form 404'd), no-cache service worker, immutable assets.
+- ElevenLabs agent: tools → Render; host allowlist `sabi-ng.vercel.app`, `localhost`. The sync
+  script reads `AGENT_BACKEND_URL` and `AGENT_ALLOWED_HOSTS` from `backend/.env`.
+- Env files kept outside the repo: `~/.secrets/sabi-render.env`, `~/.secrets/sabi-vercel.env`.
+- Local dev now talks to the real Firebase project. To use the emulators again, uncomment the
+  `*_EMULATOR_HOST` lines in `backend/.env`, set `FIREBASE_PROJECT_ID=demo-sabi` and
+  `VITE_USE_EMULATORS=true`. Note: tools from localhost won't work while the agent points at Render
+  (different session-signing key); add a separate dev agent if needed.
+- After deploy:
+  - Responsive fixes (grid tracks, closed drawer hidden, wrapping). Audit at 320/360/390/412 px:
+    44/44 clean.
+  - "Futuristic Naija" look: emerald and gold, glass, adire lattice, Space Grotesk, the Sabi orb.
+  - Live-video action card (tap → chat).
+  - Language follows the latest message; voice `language_detection` with yo/ha presets (Igbo
+    isn't accepted by ElevenLabs agents yet).
+
+### Next time: Google branding verification
+1. Search Console → URL-prefix property `https://sabi-ng.vercel.app/` → HTML-tag method. Add the
+   meta tag to `frontend/index.html`, deploy, then Verify (same Google account as the Cloud
+   project).
+2. Add a public contact email to `/privacy` (the user decides which address).
+3. Google Auth Platform → Branding → "I have fixed the issues" → re-verification (2–5 business
+   days).
+4. Later, separately: data-access verification for `calendar.events` (sensitive) and `drive`
+   (restricted; needs a yearly CASA assessment). Until then the cap is 100 users.
+5. Still open: a Firestore TTL on `idempotency.expiresAt` (needs gcloud), the production load and
+   soak test, the final voice choice, the demo video, and filling in the README TODOs.
+
 ### Then: deploy & demo (from the original spec)
 - [ ] Render (backend + secret file for the service account) and Vercel (frontend). Point the agent
       tools at the Render URL with `create_agent.py --agent-id … --backend-url …`.
