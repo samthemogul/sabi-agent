@@ -10,3 +10,4 @@ pyjwt
 markdown
 python-pptx
 cryptography
+anthropic==2.22.0

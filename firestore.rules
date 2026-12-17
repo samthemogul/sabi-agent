@@ -3,7 +3,7 @@ rules_version = '2';
 // Sabi security model
 // - Everything a user owns lives under users/{uid}; only that user can read it.
 // - Chats and chat messages are written by the app directly (owner only, validated shape).
-// - Library/business data (notes, applications, docs, emails, sales, reports, activity) is written ONLY by the
+// - Library/business data (notes, applications, docs, emails, sms, reports, activity, research) is written ONLY by the
 //   backend (Admin SDK bypasses rules), so every write is validated, logged and rate-limited.
 // - integrations/* holds encrypted OAuth tokens: never readable from a client.
 service cloud.firestore {
@@ -48,7 +48,7 @@ service cloud.firestore {
 
       match /{collection}/{docId} {
         allow read: if isOwner(uid)
-          && collection in ['notes', 'applications', 'docs', 'emails', 'sms', 'reports', 'activity'];
+          && collection in ['notes', 'applications', 'docs', 'emails', 'sms', 'reports', 'activity', 'research'];
         allow write: if false;
       }
     }

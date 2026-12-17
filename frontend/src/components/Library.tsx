@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { formatDateTime, isRecent, timeAgo } from '../format'
 import { useLiveCollection } from '../lib/useLiveCollection'
-import type { Activity, Application, Note, SabiDoc } from '../types'
+import type { Activity, Application, Note, ResearchJob, SabiDoc } from '../types'
 import { ActivityLog } from './ActivityLog'
+import { Markdown } from './Markdown'
+import { ProductCard } from './ResearchCard'
 
-type Tab = 'docs' | 'reminders' | 'applications' | 'activity'
+type Tab = 'docs' | 'reminders' | 'research' | 'applications' | 'activity'
 const STATUSES = ['Applied', 'Interview', 'Offer', 'Rejected', 'Withdrawn']
 
 interface PendingDelete {
@@ -29,6 +31,8 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
   const docs = useLiveCollection<SabiDoc>(uid, 'docs', 200)
   const applications = useLiveCollection<Application>(uid, 'applications', 200)
   const activity = useLiveCollection<Activity>(uid, 'activity', 100)
+  const researchJobs = useLiveCollection<ResearchJob>(uid, 'research', 100)
+  const [openJob, setOpenJob] = useState<string | null>(null)
 
   const hidden = (id: string) => pending?.id === id
   const match = (...fields: (string | null | undefined)[]) => {
@@ -39,6 +43,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
   const plainNotes = notes.rows.filter((n) => !n.remindAt && !hidden(n.id) && match(n.text))
   const reminders = notes.rows.filter((n) => n.remindAt && !hidden(n.id) && match(n.text))
   const docRows = docs.rows.filter((d) => match(d.title, d.summary))
+  const jobs = researchJobs.rows.filter((j) => match(j.task, j.summary, ...j.products.map((p) => p.title)))
   const apps = applications.rows.filter((a) => !hidden(a.id) && match(a.company, a.role, a.status))
 
   const now = Date.now()
@@ -72,10 +77,11 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: 'docs', label: 'Docs & notes', count: plainNotes.length + docRows.length },
     { key: 'reminders', label: 'Reminders', count: upcoming.length },
+    { key: 'research', label: 'Research', count: jobs.length },
     { key: 'applications', label: 'Applications', count: apps.length },
     { key: 'activity', label: 'Activity', count: activity.rows.length },
   ]
-  const loadError = notes.error || docs.error || applications.error || activity.error
+  const loadError = notes.error || docs.error || applications.error || activity.error || researchJobs.error
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
@@ -158,6 +164,59 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
               <ReminderList title="Upcoming" items={upcoming} onToggle={(n) => edit('notes', n.id, { done: !n.done })} onDelete={(n) => remove('notes', n.id, 'Reminder')} onOpenChat={onOpenChat} />
               <ReminderList title="Past & done" items={past} muted onToggle={(n) => edit('notes', n.id, { done: !n.done })} onDelete={(n) => remove('notes', n.id, 'Reminder')} onOpenChat={onOpenChat} />
             </div>
+          ))}
+
+        {tab === 'research' &&
+          (jobs.length === 0 ? (
+            <Empty icon="🔎" title={q ? 'Nothing matches your search' : 'No research yet'}>
+              {!q && <>Ask Sabi to find something, e.g. “I wan buy rechargeable fan under 40k”. Results stay here.</>}
+            </Empty>
+          ) : (
+            <ul className="space-y-2">
+              {jobs.map((j) => {
+                const open = openJob === j.id
+                return (
+                  <li key={j.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+                    <button onClick={() => setOpenJob(open ? null : j.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-stone-100 dark:bg-stone-800">🔎</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{j.task}</p>
+                        <p className="text-xs text-stone-500 dark:text-stone-400">
+                          {timeAgo(j.createdAt)}
+                          {j.products.length > 0 && ` · ${j.products.length} products`}
+                          {j.sources.length > 0 && ` · ${j.sources.length} sources`}
+                          {j.status !== 'done' && ` · ${j.status === 'running' ? 'running…' : j.status === 'cancelled' ? 'stopped' : 'didn’t finish'}`}
+                        </p>
+                      </div>
+                      <span className="text-stone-400">{open ? '▴' : '▾'}</span>
+                    </button>
+                    {open && (
+                      <div className="border-t border-stone-100 dark:border-stone-800">
+                        {j.products.length > 0 && (
+                          <div className="flex snap-x gap-3 overflow-x-auto bg-stone-50/60 px-4 py-3 dark:bg-stone-950/40">
+                            {j.products.map((p) => (
+                              <ProductCard key={p.url} p={p} />
+                            ))}
+                          </div>
+                        )}
+                        {j.summary && (
+                          <div className="px-4 py-3 text-sm leading-relaxed">
+                            <Markdown text={j.summary} />
+                          </div>
+                        )}
+                        {j.chatId && (
+                          <div className="px-4 pb-3">
+                            <button onClick={() => onOpenChat(j.chatId!)} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-500">
+                              Open chat →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
           ))}
 
         {tab === 'applications' &&

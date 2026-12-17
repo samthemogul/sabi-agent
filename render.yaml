@@ -43,3 +43,9 @@ services:
         sync: false
       - key: TERMII_SENDER_ID
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: RESEARCH_MODEL
+        value: claude-opus-5-5
+      - key: TITLE_MODEL
+        value: claude-opus-5-5

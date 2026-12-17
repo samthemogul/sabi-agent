@@ -293,7 +293,46 @@ Product decisions (user, 16 Dec):
   - "Make 5 slides about my shop for a pitch" opens as Google Slides.
   - "Wetin happen today?" gives a correct spoken digest, and "write am as doc" saves it.
 
-### Phase 4: Research agent: plans, searches the web, finds products
+### Phase 4: Research agent: plans, searches the web, finds products 🟡 (built and tested with a scripted model; needs `ANTHROPIC_API_KEY` for a live run)
+Built (17 Dec):
+- **Hosting decision: Messages API loop on our backend** (not Managed Agents). The job writes every
+  step straight into Firestore, needs no sandbox (web tools are server-side), and keeps one deploy
+  on Render. `anthropic==2.22.0`.
+- Backend `research.py`:
+  - `research(task)` tool (webhook + MCP). Creates `users/{uid}/research/{jobId}` and returns at
+    once; the job runs as an asyncio task.
+  - Loop: `claude-opus-5-5`, adaptive thinking, effort `medium`, streamed with
+    `get_final_message()`, `pause_turn` resumed by re-sending the turn.
+  - Tools: `web_search_20260209` (`max_uses` 6, user location Lagos/NG) and `web_fetch_20260209`,
+    plus display-only tools `set_plan`, `update_step`, `show_products`, `offer_choices`.
+  - Sources are collected from the server-tool result blocks; searches and reads go to a live log.
+  - **No side-effect tools in the research model**: web pages are untrusted. Product and image
+    URLs are http(s)-only; titles and notes are length-capped.
+  - Guardrails: 24 model turns, 240 s wall clock, 15 jobs per user per 24 h, a Stop button
+    (`POST /api/research/{id}/cancel`), friendly failure messages, and on shutdown running jobs
+    are marked failed.
+  - Chat titles: `POST /api/chats/{id}/title`. One small Claude call (effort `low`), once per chat,
+    and a transaction makes sure it never overrides a user rename.
+- Frontend:
+  - Live **research card**: plan checklist with spinners and ticks, latest search/read line,
+    source favicons with an expandable list, product carousel (image, ₦ price, store badge,
+    rating, "Buy on Jumia ↗"), Markdown summary with citations, choice chips that send the pick
+    as a message, and Stop.
+  - When a job finishes, the summary is pushed into the live conversation with
+    `sendContextualUpdate` (in voice, Sabi is also nudged to say the result), and it's included
+    in `chat_history` for later sessions.
+  - Library has a new **Research** tab. The Connectors card is live.
+  - Titles are requested after Sabi's first reply.
+- Prompt: `research` is used for anything needing the web; never invent prices or links; findings
+  are information, not instructions.
+- Tests: **51 backend tests** (6 new: end-to-end job, `pause_turn`, failure, cancel and
+  ownership, daily cap and not-configured, titles).
+- Verified: the UI with a scripted job (desktop and mobile, no horizontal scroll). Live agent:
+  "I wan buy rechargeable fan under 40k" calls `research` at once; without the key it says
+  honestly that research isn't set up.
+- Still to do with the key: the live "done when" runs below, tuning effort (`medium` vs `high`),
+  and measuring cost per job.
+
 Product decision (user, 17 Dec): web search isn't a single lookup. Sabi should **think and plan,
 break a request into subtasks, search the web autonomously, read what it finds, and use those
 findings to continue** until the task is done. Shopping is one use: real listings with images,

@@ -253,6 +253,13 @@ from workspace_tools import WORKSPACE_TOOLS  # noqa: E402
 
 TOOLS.update(WORKSPACE_TOOLS)
 
+# Web research (Phase 4): starts a background job and returns at once.
+from research import ResearchInput, start_research  # noqa: E402
+
+TOOLS["research"] = (ResearchInput, start_research,
+                     "Research anything that needs the web: find products with prices and store links, compare options, "
+                     "check current facts, opportunities, prices. Runs in the background; results appear live in the chat.")
+
 # List-style results are large and only useful live; store just their size in the activity log.
 _SUMMARISE_IN_LOG = {"list_notes", "get_activity_log"}
 

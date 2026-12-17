@@ -26,6 +26,8 @@ export const api = {
     request<Record<string, unknown>>(`/api/library/${collection}/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
   deleteLibrary: (collection: 'notes' | 'applications', id: string) =>
     request<{ ok: boolean }>(`/api/library/${collection}/${id}`, { method: 'DELETE' }),
+  cancelResearch: (jobId: string) => request<{ ok: boolean; status: string }>(`/api/research/${jobId}/cancel`, { method: 'POST' }),
+  titleChat: (chatId: string) => request<{ title: string; titleSource: string }>(`/api/chats/${chatId}/title`, { method: 'POST' }),
   googleStatus: () => request<GoogleStatus>('/api/integrations/google'),
   connectors: () => request<ConnectorsStatus>('/api/connectors'),
   /** Sends the browser to Google's consent screen; Google returns to `returnTo` with ?google=… */
@@ -50,4 +52,5 @@ export interface ConnectorsStatus {
   google: GoogleStatus
   email: { available: boolean; provider: string | null }
   sms: { available: boolean; provider: string | null; daily_limit: number }
+  research: { available: boolean; daily_limit: number }
 }

@@ -93,10 +93,11 @@ export function Connectors() {
           state={!st ? 'loading' : st.sms.available ? 'builtin' : 'unavailable'}
         />
         <Card
-          icon={<span className="text-lg">🛍️</span>}
+          icon={<span className="text-lg">🔎</span>}
           title="Web research & shopping"
           blurb="Sabi plans, searches the web on its own, reads what it finds and keeps going until the job is done. Finds products with prices and store links."
-          state="soon"
+          detail={st?.research.available ? `Ready · up to ${st.research.daily_limit} research jobs a day` : 'Not set up on this server yet.'}
+          state={!st ? 'loading' : st.research.available ? 'builtin' : 'unavailable'}
         />
         <Card icon={<WhatsAppLogo className="size-6" />} title="WhatsApp" blurb="Talk to Sabi from WhatsApp voice notes." state="soon" />
       </div>

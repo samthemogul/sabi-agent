@@ -56,6 +56,14 @@ class Settings:
     public_api_url: str = os.getenv("PUBLIC_API_URL", "http://localhost:8000").rstrip("/")
     frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 
+    # Research agent + chat titles (Phase 4): Claude via the Anthropic API.
+    anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
+    research_model: str = os.getenv("RESEARCH_MODEL", "claude-opus-5-5")
+    research_effort: str = os.getenv("RESEARCH_EFFORT", "medium")  # low | medium | high
+    research_max_seconds: int = int(os.getenv("RESEARCH_MAX_SECONDS", "240"))
+    research_daily_limit: int = int(os.getenv("RESEARCH_DAILY_LIMIT", "15"))  # per user: research costs real money
+    title_model: str = os.getenv("TITLE_MODEL", "claude-opus-5-5")
+
     # Query bounds: no endpoint ever returns an unbounded list.
     default_page_size: int = 25
     max_page_size: int = 100

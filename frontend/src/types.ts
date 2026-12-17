@@ -41,3 +41,38 @@ export interface Activity {
   durationMs: number | null
   createdAt: string
 }
+
+export interface ResearchStep {
+  text: string
+  status: 'todo' | 'doing' | 'done' | 'skipped'
+  finding: string | null
+}
+
+export interface Product {
+  title: string
+  priceNgn: number | null
+  priceText: string | null
+  store: string
+  url: string
+  imageUrl: string | null
+  rating: number | null
+  note: string | null
+}
+
+export interface ResearchJob {
+  id: string
+  task: string
+  chatId: string | null
+  status: 'running' | 'done' | 'failed' | 'cancelled'
+  plan: ResearchStep[]
+  log: { kind: 'plan' | 'search' | 'read' | 'finding' | 'products' | 'done' | 'error'; text: string; at: string }[]
+  sources: { url: string; title: string; site: string }[]
+  products: Product[]
+  choices: { question: string; options: string[] } | null
+  summary: string | null
+  error: string | null
+  cancelRequested?: boolean
+  createdAt: string
+  updatedAt: string
+  finishedAt?: string
+}

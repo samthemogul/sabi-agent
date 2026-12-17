@@ -31,7 +31,7 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
         }
         if (item.kind === 'tool') {
           return (
-            <div key={item.id} className="flex pl-10">
+            <div key={item.id} className="flex min-w-0 sm:pl-10">
               <ToolCard item={item} />
             </div>
           )

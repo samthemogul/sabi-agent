@@ -23,6 +23,8 @@ os.environ["SMS_PROVIDER"] = "termii"
 os.environ["TERMII_API_KEY"] = "test-termii-key"
 os.environ["TERMII_SENDER_ID"] = "Sabi"
 os.environ["SMS_DAILY_LIMIT"] = "3"
+os.environ["ANTHROPIC_API_KEY"] = "test-anthropic-key"  # call_model is faked in tests; never hits the API
+os.environ["RESEARCH_DAILY_LIMIT"] = "2"
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

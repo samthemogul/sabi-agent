@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { formatDateTime } from '../format'
 import type { ChatItem } from '../lib/useSabiChat'
+import { ResearchCard } from './ResearchCard'
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
@@ -18,6 +19,7 @@ const META: Record<string, { icon: string; title: string }> = {
   create_calendar_event: { icon: '📅', title: 'Added to Google Calendar' },
   end_of_day_report: { icon: '🌙', title: 'Your day' },
   get_activity_log: { icon: '🧾', title: 'Checked activity' },
+  research: { icon: '🔎', title: 'Research' },
 }
 
 const FILE_APP: Record<string, string> = { doc: 'Google Docs', sheet: 'Google Sheets', slides: 'Google Slides' }
@@ -191,6 +193,7 @@ export function ToolCard({ item }: { item: ToolItem }) {
       </div>
     )
   }
+  if (item.tool === 'research') return <ResearchCard jobId={str(item.result?.job_id)} />
   return (
     <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900">
       <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-brand-700 dark:text-brand-500">

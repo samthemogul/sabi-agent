@@ -96,3 +96,9 @@ async def end_of_day_report(date: str | None = None, save_as_doc: bool = False, 
 @mcp.tool(description="Send a text message (SMS). Only after the user confirms number and message.")
 async def send_sms(to: str, message: str) -> dict[str, Any]:
     return await _call("send_sms", to=to, message=message)
+
+
+@mcp.tool(description="Research anything that needs the web (products with prices and store links, comparisons, "
+                      "current facts). Runs in the background; returns a job id at once.")
+async def research(task: str) -> dict[str, Any]:
+    return await _call("research", task=task)

@@ -7,7 +7,9 @@ Routes
   PATCH /api/library/{col}/{id}       edit a Library item (reminder done, app status) [Firebase ID token]
   DELETE /api/library/{col}/{id}      delete a Library item (note, reminder, application) [Firebase ID token]
   DELETE /api/chats/{id}              delete a chat and all its messages          [Firebase ID token]
-  GET   /api/connectors               status of every connector (Google, email, SMS) [Firebase ID token]
+  GET   /api/connectors               status of every connector (Google, email, SMS, research) [Firebase ID token]
+  POST  /api/research/{id}/cancel     stop a running research job                  [Firebase ID token]
+  POST  /api/chats/{id}/title         name a chat from its first messages (Claude) [Firebase ID token]
   GET   /api/integrations/google      connection status                           [Firebase ID token]
   POST  /api/integrations/google/connect   → Google consent URL (state-signed)    [Firebase ID token]
   GET   /api/integrations/google/callback  OAuth redirect target (state-verified)
@@ -35,10 +37,13 @@ from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import google_workspace as gw
+import research
 import tools
 from auth import AuthError, User, authenticate_tool_call, current_user, mint_session
 from config import settings
 from mcp_server import current_session, mcp
+from google.cloud.firestore_v1 import async_transactional as firestore_transactional
+
 from store import UserStore
 
 log = logging.getLogger("sabi")
@@ -58,6 +63,7 @@ async def lifespan(_: FastAPI):
     log.info("Sabi API starting (project=%s, emulators=%s)", settings.firebase_project_id, settings.using_emulators)
     async with mcp.session_manager.run():
         yield
+    await research.cancel_all()
     await tools._http.aclose()  # noqa: SLF001
     await gw._http.aclose()  # noqa: SLF001
 
@@ -147,6 +153,63 @@ async def delete_chat(chat_id: str, user: User = Depends(current_user)) -> dict[
     return {"ok": True, "deleted_messages": deleted}
 
 
+def _check_id(value: str, what: str) -> None:
+    if not value or len(value) > 128 or not value.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail=f"Invalid {what} id")
+
+
+@app.post("/api/research/{job_id}/cancel")
+async def cancel_research(job_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    _check_id(job_id, "research")
+    try:
+        return await research.request_cancel(UserStore(user.uid), job_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/chats/{chat_id}/title")
+async def title_chat(chat_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Give a chat a short title from what it's about (one small Claude call). Runs at most once
+    per chat, and never overrides a title the user typed."""
+    _check_id(chat_id, "chat")
+    if not research.available():
+        raise HTTPException(status_code=503, detail="Titles need ANTHROPIC_API_KEY")
+    s = UserStore(user.uid)
+    chat_ref = s.col("chats").document(chat_id)
+    snap = await chat_ref.get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    chat = snap.to_dict() or {}
+    if chat.get("titleSource") in ("user", "agent"):
+        return {"title": chat.get("title"), "titleSource": chat.get("titleSource"), "skipped": True}
+    q = chat_ref.collection("messages").order_by("createdAt").limit(8)
+    lines = []
+    async for m in q.stream():
+        d = m.to_dict() or {}
+        if d.get("kind") == "text" and d.get("text"):
+            lines.append(f"{'User' if d.get('role') == 'user' else 'Sabi'}: {str(d['text'])[:600]}")
+    if not any(line.startswith("User:") for line in lines):
+        raise HTTPException(status_code=409, detail="Nothing to title yet")
+    try:
+        title = await research.generate_title("\n".join(lines))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("title generation failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Couldn't generate a title") from exc
+    if not title:
+        raise HTTPException(status_code=502, detail="Couldn't generate a title")
+
+    @firestore_transactional
+    async def apply(tx):
+        cur = (await chat_ref.get(transaction=tx)).to_dict() or {}
+        if cur.get("titleSource") == "user":  # renamed while we were thinking
+            return cur.get("title"), "user"
+        tx.update(chat_ref, {"title": title, "titleSource": "agent"})
+        return title, "agent"
+
+    final, source = await apply(s.db.transaction())
+    return {"title": final, "titleSource": source}
+
+
 # ---------------------------------------------------------------- Google Workspace
 
 
@@ -165,6 +228,7 @@ async def connectors(user: User = Depends(current_user)) -> dict[str, Any]:
         "email": {"available": bool(settings.resend_api_key or settings.smtp_host),
                   "provider": "resend" if settings.resend_api_key else ("smtp" if settings.smtp_host else None)},
         "sms": {"available": sms_ready, "provider": settings.sms_provider or None, "daily_limit": settings.sms_daily_limit},
+        "research": {"available": research.available(), "daily_limit": settings.research_daily_limit},
     }
 
 

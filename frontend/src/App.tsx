@@ -10,6 +10,7 @@ import { SignIn } from './components/SignIn'
 import { api } from './api'
 import { newChatId, useChats, type Chat } from './lib/chats'
 import { useAuth } from './lib/auth'
+import { ChatActionsContext, type ChatActions } from './lib/chatActions'
 import { languageByCode } from './lib/languages'
 import { AGENT_ID, useSabiChat } from './lib/useSabiChat'
 
@@ -130,6 +131,8 @@ function ChatApp({ userId }: { userId: string }) {
   }, [flash])
 
   const chat = useSabiChat(userId, activeId, activeChat)
+  const { send: chatSend, researchUpdate } = chat
+  const chatActions = useMemo<ChatActions>(() => ({ uid: userId, send: chatSend, researchUpdate }), [userId, chatSend, researchUpdate])
   const empty = chat.loaded && chat.items.length === 0
   const lang = languageByCode(chat.language)
 
@@ -179,7 +182,11 @@ function ChatApp({ userId }: { userId: string }) {
         <>
         <main data-scroll className="flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4">
-            {!chat.loaded || !chatsLoaded ? null : empty ? <EmptyState onPick={chat.send} /> : <Messages items={chat.items} waiting={chat.waiting} />}
+            {!chat.loaded || !chatsLoaded ? null : empty ? <EmptyState onPick={chat.send} /> : (
+              <ChatActionsContext.Provider value={chatActions}>
+                <Messages items={chat.items} waiting={chat.waiting} />
+              </ChatActionsContext.Provider>
+            )}
           </div>
         </main>
 
