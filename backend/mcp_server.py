@@ -102,3 +102,24 @@ async def send_sms(to: str, message: str) -> dict[str, Any]:
                       "current facts). Runs in the background; returns a job id at once.")
 async def research(task: str) -> dict[str, Any]:
     return await _call("research", task=task)
+
+
+
+@mcp.tool(description="Find files in the user's Google Drive by name or content.")
+async def search_drive(query: str, limit: int = 8) -> dict[str, Any]:
+    return await _call("search_drive", query=query, limit=limit)
+
+
+@mcp.tool(description="Read a Google Doc, Sheet, Slides or text file from the user's Drive.")
+async def read_drive_file(file_id: str) -> dict[str, Any]:
+    return await _call("read_drive_file", file_id=file_id)
+
+
+@mcp.tool(description="Edit a Google Doc (append | replace | rewrite). Only after the user confirms.")
+async def edit_doc(file_id: str, mode: str, text: str, find: str | None = None) -> dict[str, Any]:
+    return await _call("edit_doc", file_id=file_id, mode=mode, text=text, find=find)
+
+
+@mcp.tool(description="Edit a Google Sheet (append_rows | update_range). Only after the user confirms.")
+async def edit_sheet(file_id: str, mode: str, rows: list[list[Any]], tab: str | None = None, range: str | None = None) -> dict[str, Any]:
+    return await _call("edit_sheet", file_id=file_id, mode=mode, rows=rows, tab=tab, range=range)

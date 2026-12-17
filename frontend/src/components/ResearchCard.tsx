@@ -54,10 +54,16 @@ function StepIcon({ status }: { status: string }) {
 export function ProductCard({ p }: { p: Product }) {
   const [imgOk, setImgOk] = useState(!!p.imageUrl)
   return (
-    <div className="flex w-48 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+    <a
+      href={p.url}
+      target="_blank"
+      rel="noreferrer noopener"
+      aria-label={`${p.title}, ${p.priceNgn ? naira(p.priceNgn) : (p.priceText ?? '')} on ${p.store}`}
+      className="group flex w-48 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-md dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
+    >
       <div className="grid aspect-square place-items-center bg-stone-50 dark:bg-stone-800/60">
         {imgOk ? (
-          <img src={p.imageUrl!} alt={p.title} loading="lazy" referrerPolicy="no-referrer" className="size-full object-contain p-2" onError={() => setImgOk(false)} />
+          <img src={p.imageUrl!} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-contain p-2 transition group-hover:scale-[1.03]" onError={() => setImgOk(false)} />
         ) : (
           <span className="text-4xl" aria-hidden>
             🛍️
@@ -72,19 +78,14 @@ export function ProductCard({ p }: { p: Product }) {
         <p className="text-sm font-semibold">{p.priceNgn ? naira(p.priceNgn) : (p.priceText ?? 'See price')}</p>
         {p.rating && <p className="text-[11px] text-amber-600">★ {p.rating.toFixed(1)}</p>}
         {p.note && <p className="line-clamp-2 text-[11px] text-stone-500 dark:text-stone-400">{p.note}</p>}
-        <a
-          href={p.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="mt-auto inline-flex items-center justify-center gap-1 rounded-full bg-stone-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200"
-        >
+        <span className="mt-auto inline-flex items-center justify-center gap-1 rounded-full bg-stone-900 px-3 py-1.5 text-xs font-medium text-white transition group-hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:group-hover:bg-stone-200">
           Buy on {p.store}
           <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
             <path d="M7 17L17 7M9 7h8v8" />
           </svg>
-        </a>
+        </span>
       </div>
-    </div>
+    </a>
   )
 }
 
@@ -94,6 +95,7 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
   const { job, missing } = useResearchJob(actions?.uid, jobId)
   const sawRunning = useRef(false)
   const [showSources, setShowSources] = useState(false)
+  const [showSteps, setShowSteps] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
 
@@ -111,6 +113,9 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
   if (!job) return <Shell title="Starting research…" icon="🔎" busy />
 
   const running = status === 'running'
+  const started = job.plan.map((s, i) => ({ s, i })).filter(({ s }) => s.status !== 'todo')
+  // Just planned, nothing marked yet: show the first step as the one in progress.
+  const steps = running && started.length === 0 && job.plan.length ? [{ s: { ...job.plan[0], status: 'doing' as const }, i: 0 }] : started
   const last = [...job.log].reverse().find((e) => e.kind === 'search' || e.kind === 'read' || e.kind === 'finding')
   const title = running ? 'Researching…' : status === 'done' ? 'Research' : status === 'cancelled' ? 'Research stopped' : 'Research didn’t finish'
 
@@ -137,20 +142,37 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
         )}
       </div>
 
-      {job.plan.length > 0 && (
-        <ol className="space-y-2 px-4 py-3">
-          {job.plan.map((s, i) => (
-            <li key={i} className="flex gap-2.5">
-              <span className="mt-0.5 flex shrink-0">
-                <StepIcon status={!running && s.status === 'doing' ? 'done' : s.status} />
-              </span>
-              <div className="min-w-0">
-                <p className={s.status === 'todo' && running ? 'text-stone-400' : ''}>{s.text}</p>
-                {s.finding && <p className="text-xs text-stone-500 dark:text-stone-400">{s.finding}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
+      {/* Steps: collapsed to one line by default (the current step, or "N steps"); tap to expand.
+          Only finished and in-progress steps are ever listed; upcoming ones stay hidden. */}
+      {steps.length > 0 && (
+        <div className="px-4 py-2.5">
+          <button onClick={() => setShowSteps((v) => !v)} aria-expanded={showSteps} className="flex w-full items-center gap-2.5 text-left">
+            <span className="flex shrink-0">
+              <StepIcon status={running ? 'doing' : 'done'} />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-stone-600 dark:text-stone-300">
+              {running
+                ? (steps.find(({ s }) => s.status === 'doing')?.s.text ?? steps[steps.length - 1].s.text)
+                : `${steps.length} step${steps.length === 1 ? '' : 's'} done`}
+            </span>
+            <span className="shrink-0 text-xs text-stone-400">{showSteps ? '▴' : '▾'}</span>
+          </button>
+          {showSteps && (
+            <ol className="mt-2 space-y-2 border-l border-stone-200 pl-3 dark:border-stone-700">
+              {steps.map(({ s, i }) => (
+                <li key={i} className="flex gap-2.5">
+                  <span className="mt-0.5 flex shrink-0">
+                    <StepIcon status={!running && s.status === 'doing' ? 'done' : s.status} />
+                  </span>
+                  <div className="min-w-0">
+                    <p>{s.text}</p>
+                    {s.finding && <p className="text-xs text-stone-500 dark:text-stone-400">{s.finding}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       )}
 
       {job.sources.length > 0 && (

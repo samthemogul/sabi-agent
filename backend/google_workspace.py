@@ -39,6 +39,11 @@ CALENDAR_EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/even
 
 SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
 SCOPE_CALENDAR = "https://www.googleapis.com/auth/calendar.events"
+# Full Drive (restricted scope): find, read and edit the user's own files, not only Sabi's.
+# Requested incrementally, the first time the user asks about their files.
+SCOPE_DRIVE = "https://www.googleapis.com/auth/drive"
+DRIVE_FILES = "https://www.googleapis.com/drive/v3/files"
+DOCS_API = "https://docs.googleapis.com/v1/documents"
 BASE_SCOPES = ["openid", "email", SCOPE_DRIVE_FILE]
 
 _STATE_AUD = "sabi-google-oauth"
@@ -79,10 +84,10 @@ def _redirect_uri() -> str:
     return f"{settings.public_api_url}/api/integrations/google/callback"
 
 
-def auth_url(uid: str, *, calendar: bool, return_to: str, already: list[str] | None = None) -> str:
+def auth_url(uid: str, *, calendar: bool, return_to: str, already: list[str] | None = None, drive: bool = False) -> str:
     if not settings.google_enabled:
         raise GoogleError("Google isn't set up on this server yet.")
-    scopes = sorted(set(BASE_SCOPES + (already or []) + ([SCOPE_CALENDAR] if calendar else [])))
+    scopes = sorted(set(BASE_SCOPES + (already or []) + ([SCOPE_CALENDAR] if calendar else []) + ([SCOPE_DRIVE] if drive else [])))
     state = jwt.encode(
         {"sub": uid, "rt": return_to, "aud": _STATE_AUD, "exp": int(time.time()) + 600, "n": uuid.uuid4().hex},
         settings.session_signing_key,
@@ -163,6 +168,7 @@ async def status(uid: str) -> dict[str, Any]:
         "connected": bool(d.get("refreshToken")),
         "email": d.get("email"),
         "calendar": SCOPE_CALENDAR in scopes,
+        "drive": SCOPE_DRIVE in scopes,
         "scopes": scopes,
     }
 
@@ -184,9 +190,14 @@ async def access_token(uid: str, need_scope: str = SCOPE_DRIVE_FILE) -> str:
     d = snap.to_dict() or {}
     if not d.get("refreshToken"):
         raise GoogleError("Connect your Google account first so I can create that for you.", needs="google")
-    if need_scope not in d.get("scopes", []):
-        needs = "google_calendar" if need_scope == SCOPE_CALENDAR else "google"
-        raise GoogleError("I need permission for your Google Calendar first.", needs=needs)
+    granted = d.get("scopes", [])
+    # Full Drive covers drive.file (files Sabi made) as well.
+    if need_scope not in granted and not (need_scope == SCOPE_DRIVE_FILE and SCOPE_DRIVE in granted):
+        if need_scope == SCOPE_CALENDAR:
+            raise GoogleError("I need permission for your Google Calendar first.", needs="google_calendar")
+        if need_scope == SCOPE_DRIVE:
+            raise GoogleError("I need permission to open your Google Drive files first.", needs="google_drive")
+        raise GoogleError("Connect your Google account first so I can do that.", needs="google")
     cached = _access_cache.get(uid)
     if cached and cached[1] > time.time():
         return cached[0]
@@ -292,3 +303,116 @@ def _raise_for_google(resp: httpx.Response, service: str) -> None:
     if resp.status_code == 403:
         raise GoogleError(f"{service} refused the request (permission or quota). Please reconnect Google.", needs="google")
     raise GoogleError(f"{service} had a problem ({resp.status_code}). Try again shortly.")
+
+
+# ---------------------------------------------------------------- the user's own files (full Drive)
+
+READABLE = {
+    "application/vnd.google-apps.document": "doc",
+    "application/vnd.google-apps.spreadsheet": "sheet",
+    "application/vnd.google-apps.presentation": "slides",
+    "text/plain": "text", "text/markdown": "text", "text/csv": "text",
+}
+
+
+def _drive_query(text: str) -> str:
+    q = text.replace("\\", "\\\\").replace("'", "\\'")
+    return f"(name contains '{q}' or fullText contains '{q}') and trashed = false"
+
+
+async def search_files(token: str, text: str, limit: int = 8) -> list[dict[str, Any]]:
+    resp = await _http.get(DRIVE_FILES, headers={"Authorization": f"Bearer {token}"}, params={
+        "q": _drive_query(text), "pageSize": limit, "spaces": "drive",
+        "fields": "files(id,name,mimeType,modifiedTime,webViewLink,owners(displayName))",
+        "supportsAllDrives": "true", "includeItemsFromAllDrives": "true",
+    })
+    _raise_for_google(resp, "Google Drive")
+    out = []
+    for f in resp.json().get("files", []):
+        out.append({"file_id": f["id"], "name": f.get("name"), "kind": READABLE.get(f.get("mimeType"), "other"),
+                    "modified": f.get("modifiedTime"), "url": f.get("webViewLink"),
+                    "owner": ((f.get("owners") or [{}])[0]).get("displayName")})
+    return out
+
+
+async def file_meta(token: str, file_id: str) -> dict[str, Any]:
+    resp = await _http.get(f"{DRIVE_FILES}/{file_id}", headers={"Authorization": f"Bearer {token}"},
+                           params={"fields": "id,name,mimeType,webViewLink,modifiedTime,capabilities(canEdit)",
+                                   "supportsAllDrives": "true"})
+    if resp.status_code == 404:
+        raise GoogleError("I couldn't find that file in your Drive (it may have been deleted or not shared with you).")
+    _raise_for_google(resp, "Google Drive")
+    return resp.json()
+
+
+async def read_text(token: str, meta: dict[str, Any], max_chars: int) -> str:
+    """Plain text of a Doc/Slides/text file, or CSV-ish text of every tab of a Sheet."""
+    h = {"Authorization": f"Bearer {token}"}
+    kind = READABLE.get(meta.get("mimeType"))
+    if kind == "sheet":
+        info = await _http.get(f"{SHEETS_API}/{meta['id']}", headers=h, params={"fields": "sheets.properties(title)"})
+        _raise_for_google(info, "Google Sheets")
+        parts = []
+        for sh in info.json().get("sheets", [])[:5]:
+            title = sh["properties"]["title"]
+            v = await _http.get(f"{SHEETS_API}/{meta['id']}/values/{_a1(title)}", headers=h)
+            _raise_for_google(v, "Google Sheets")
+            rows = v.json().get("values", [])
+            parts.append(f"## Tab: {title} ({len(rows)} rows)\n" + "\n".join(" | ".join(map(str, r)) for r in rows[:400]))
+        text = "\n\n".join(parts)
+    elif kind in ("doc", "slides"):
+        r = await _http.get(f"{DRIVE_FILES}/{meta['id']}/export", headers=h, params={"mimeType": "text/plain"})
+        _raise_for_google(r, "Google Drive")
+        text = r.text
+    elif kind == "text":
+        r = await _http.get(f"{DRIVE_FILES}/{meta['id']}", headers=h, params={"alt": "media"})
+        _raise_for_google(r, "Google Drive")
+        text = r.text
+    else:
+        raise GoogleError("I can read Google Docs, Sheets, Slides and text files for now, not this file type.")
+    return text if len(text) <= max_chars else text[:max_chars] + "\n…(truncated)"
+
+
+def _a1(tab: str) -> str:
+    return "'" + tab.replace("'", "''") + "'"
+
+
+async def doc_append(token: str, doc_id: str, text: str) -> None:
+    h = {"Authorization": f"Bearer {token}"}
+    r = await _http.post(f"{DOCS_API}/{doc_id}:batchUpdate", headers=h, json={"requests": [
+        {"insertText": {"endOfSegmentLocation": {}, "text": "\n" + text}}]})
+    _raise_for_google(r, "Google Docs")
+
+
+async def doc_replace(token: str, doc_id: str, find: str, replace: str) -> int:
+    h = {"Authorization": f"Bearer {token}"}
+    r = await _http.post(f"{DOCS_API}/{doc_id}:batchUpdate", headers=h, json={"requests": [
+        {"replaceAllText": {"containsText": {"text": find, "matchCase": False}, "replaceText": replace}}]})
+    _raise_for_google(r, "Google Docs")
+    replies = r.json().get("replies") or [{}]
+    return int((replies[0].get("replaceAllText") or {}).get("occurrencesChanged", 0))
+
+
+async def doc_rewrite(token: str, doc_id: str, html: bytes) -> None:
+    """Replace the whole document (same file id and link; Drive keeps the old version in history)."""
+    r = await _http.patch(f"https://www.googleapis.com/upload/drive/v3/files/{doc_id}",
+                          params={"uploadType": "media", "supportsAllDrives": "true"},
+                          headers={"Authorization": f"Bearer {token}", "Content-Type": "text/html"}, content=html)
+    _raise_for_google(r, "Google Drive")
+
+
+async def sheet_append(token: str, sheet_id: str, tab: str | None, rows: list[list[Any]]) -> int:
+    h = {"Authorization": f"Bearer {token}"}
+    rng = _a1(tab) if tab else "A1"
+    r = await _http.post(f"{SHEETS_API}/{sheet_id}/values/{rng}:append", headers=h,
+                         params={"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"}, json={"values": rows})
+    _raise_for_google(r, "Google Sheets")
+    return int(((r.json().get("updates") or {}).get("updatedRows")) or len(rows))
+
+
+async def sheet_update(token: str, sheet_id: str, a1_range: str, rows: list[list[Any]]) -> int:
+    h = {"Authorization": f"Bearer {token}"}
+    r = await _http.put(f"{SHEETS_API}/{sheet_id}/values/{a1_range}", headers=h,
+                        params={"valueInputOption": "USER_ENTERED"}, json={"values": rows})
+    _raise_for_google(r, "Google Sheets")
+    return int(r.json().get("updatedCells") or 0)

@@ -102,6 +102,100 @@ async def _upload(uid: str, *, kind: str, name: str, content: bytes, mime: str) 
         raise ToolError(str(exc), needs=exc.needs) from exc
 
 
+# ---------------------------------------------------------------- the user's own Drive files
+
+
+class SearchDriveInput(BaseModel):
+    query: str = Field(min_length=1, max_length=200, description="Words from the file name or content, e.g. 'CV', 'sales December'")
+    limit: int = Field(default=8, ge=1, le=20)
+
+
+class ReadFileInput(BaseModel):
+    file_id: str = Field(min_length=5, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class EditDocInput(BaseModel):
+    file_id: str = Field(min_length=5, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    mode: str = Field(pattern="^(append|replace|rewrite)$", description="append text at the end, replace exact wording, or rewrite the whole doc")
+    text: str = Field(min_length=1, max_length=60_000, description="append: the text to add. replace: the new wording. rewrite: the full new document in Markdown")
+    find: str | None = Field(default=None, max_length=2000, description="replace only: the exact existing wording to change")
+
+
+class EditSheetInput(BaseModel):
+    file_id: str = Field(min_length=5, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    mode: str = Field(pattern="^(append_rows|update_range)$")
+    rows: list[list[Any]] = Field(min_length=1, max_length=1000)
+    tab: str | None = Field(default=None, max_length=100, description="Sheet tab name (append_rows); default the first tab")
+    range: str | None = Field(default=None, max_length=60, pattern=r"^[^;]{1,60}$", description="update_range only: A1 range, e.g. 'Sheet1!B2:C3'")
+
+
+async def _drive_token(uid: str) -> str:
+    return await _token(uid, gw.SCOPE_DRIVE)
+
+
+async def _call(coro):
+    try:
+        return await coro
+    except gw.GoogleError as exc:
+        raise ToolError(str(exc), needs=exc.needs) from exc
+
+
+async def search_drive(s: UserStore, a: SearchDriveInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    files = await _call(gw.search_files(await _drive_token(s.uid), a.query, a.limit))
+    return {"query": a.query, "count": len(files), "files": files}
+
+
+async def read_drive_file(s: UserStore, a: ReadFileInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    token = await _drive_token(s.uid)
+    meta = await _call(gw.file_meta(token, a.file_id))
+    text = await _call(gw.read_text(token, meta, max_chars=24_000))
+    return {"file_id": a.file_id, "name": meta.get("name"), "kind": gw.READABLE.get(meta.get("mimeType"), "other"),
+            "url": meta.get("webViewLink"), "can_edit": bool((meta.get("capabilities") or {}).get("canEdit")),
+            "chars": len(text), "content": text}
+
+
+async def _editable(token: str, file_id: str, want: str) -> dict[str, Any]:
+    meta = await _call(gw.file_meta(token, file_id))
+    kind = gw.READABLE.get(meta.get("mimeType"))
+    if kind != want:
+        raise ToolError(f"That file is a {kind or 'different type'}, not a Google {'Doc' if want == 'doc' else 'Sheet'}.")
+    if not (meta.get("capabilities") or {}).get("canEdit"):
+        raise ToolError("You only have view access to that file, so I can't change it.")
+    return meta
+
+
+async def edit_doc(s: UserStore, a: EditDocInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    token = await _drive_token(s.uid)
+    meta = await _editable(token, a.file_id, "doc")
+    changed = None
+    if a.mode == "append":
+        await _call(gw.doc_append(token, a.file_id, a.text))
+    elif a.mode == "replace":
+        if not a.find:
+            raise ToolError("Tell me the exact wording to replace.")
+        changed = await _call(gw.doc_replace(token, a.file_id, a.find, a.text))
+        if changed == 0:
+            raise ToolError("I couldn't find that exact wording in the document, so nothing changed.")
+    else:
+        await _call(gw.doc_rewrite(token, a.file_id, builders.doc_html(meta.get("name") or "Document", a.text)))
+    return {"kind": "doc", "title": meta.get("name"), "url": meta.get("webViewLink"), "file_id": a.file_id,
+            "mode": a.mode, "occurrences": changed, "undo": "File → Version history in Google Docs"}
+
+
+async def edit_sheet(s: UserStore, a: EditSheetInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    token = await _drive_token(s.uid)
+    meta = await _editable(token, a.file_id, "sheet")
+    if a.mode == "append_rows":
+        n = await _call(gw.sheet_append(token, a.file_id, a.tab, a.rows))
+        detail = {"rows_added": n}
+    else:
+        if not a.range:
+            raise ToolError("Tell me which cells to update (an A1 range like Sheet1!B2:C3).")
+        detail = {"cells_updated": await _call(gw.sheet_update(token, a.file_id, a.range, a.rows))}
+    return {"kind": "sheet", "title": meta.get("name"), "url": meta.get("webViewLink"), "file_id": a.file_id,
+            "mode": a.mode, **detail, "undo": "File → Version history in Google Sheets"}
+
+
 # ---------------------------------------------------------------- tools
 
 
@@ -275,6 +369,14 @@ def digest_text(d: dict[str, Any]) -> str:
 
 
 WORKSPACE_TOOLS = {
+    "search_drive": (SearchDriveInput, search_drive,
+                     "Find files in the user's Google Drive by name or content (their own files, not just Sabi's)."),
+    "read_drive_file": (ReadFileInput, read_drive_file,
+                        "Read the text of a Google Doc, Sheet (all tabs), Slides or text file from the user's Drive."),
+    "edit_doc": (EditDocInput, edit_doc,
+                 "Edit a Google Doc in the user's Drive: append, replace exact wording, or rewrite. Only after the user confirms the change."),
+    "edit_sheet": (EditSheetInput, edit_sheet,
+                   "Edit a Google Sheet in the user's Drive: append rows or update a range. Only after the user confirms the change."),
     "create_doc": (CreateDocInput, create_doc,
                    "Create a Google Doc with content you write in Markdown (headings, lists, tables, bold)."),
     "create_sheet": (CreateSheetInput, create_sheet,

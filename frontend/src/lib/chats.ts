@@ -42,6 +42,8 @@ export type ChatItem =
   | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice'; attachment?: 'camera'; streaming?: boolean; createdAt?: Date }
   | { kind: 'tool'; id: string; callId: string; tool: string; ok: boolean; result?: Record<string, unknown>; error?: string; needs?: string; createdAt?: Date }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; createdAt?: Date }
+  // Local only (never saved): a tool Sabi has started and not finished yet.
+  | { kind: 'pending'; id: string; tool: string; createdAt?: Date }
 
 export type NewChatItem = DistributiveOmit<ChatItem, 'id' | 'createdAt'>
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never
@@ -122,6 +124,7 @@ export function titleFrom(text: string): string {
 }
 
 function previewOf(item: NewChatItem): string {
+  if (item.kind === 'pending') return ''
   if (item.kind === 'text')
     return item.text
       .replace(/^\s*(#{1,6}|[-*+]|\d+\.|>|\|)\s*/gm, '') // headings, list markers, quotes, table pipes

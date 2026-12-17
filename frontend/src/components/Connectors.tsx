@@ -24,10 +24,10 @@ export function Connectors() {
   const g = st?.google
   const push = usePush()
   const [tested, setTested] = useState<string | null>(null)
-  const connect = async (calendar: boolean) => {
-    setBusy(calendar ? 'calendar' : 'google')
+  const connect = async (calendar: boolean, drive = false) => {
+    setBusy(drive ? 'drive' : calendar ? 'calendar' : 'google')
     try {
-      await api.connectGoogle({ calendar, returnTo: '/connectors' })
+      await api.connectGoogle({ calendar, drive, returnTo: '/connectors' })
     } catch (e) {
       setError((e as Error).message)
       setBusy(null)
@@ -64,6 +64,20 @@ export function Connectors() {
                   Connect
                 </Btn>
               )
+            )
+          }
+        />
+        <Card
+          icon={<span className="text-lg">🗂️</span>}
+          title="Your Google Drive"
+          blurb="Let Sabi find, read and edit your own Docs and Sheets (your CV, budgets, sales sheets). It always asks before changing anything."
+          detail={!g?.available ? 'Waiting for Google to be set up on the server.' : g.drive ? 'Sabi can open your Drive files.' : g.connected ? 'Needs one more permission.' : 'Connect Google first.'}
+          state={!st ? 'loading' : !g?.available ? 'unavailable' : g.drive ? 'connected' : 'off'}
+          action={
+            g?.drive || !g?.available ? null : (
+              <Btn onClick={() => connect(false, true)} busy={busy === 'drive'}>
+                {g.connected ? 'Allow' : 'Connect'}
+              </Btn>
             )
           }
         />

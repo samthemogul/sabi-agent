@@ -131,8 +131,8 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {docRows.map((d) => (
-                <Card key={d.id} fresh={isRecent(d.createdAt)}>
-                  <div className="flex items-start gap-3">
+                <Card key={d.id} fresh={isRecent(d.createdAt)} href={d.url} label={`Open ${d.title} in ${KIND[d.kind ?? 'doc'].app}`}>
+                  <div className="pointer-events-none flex items-start gap-3">
                     <span className={`grid size-9 shrink-0 place-items-center rounded-lg text-lg ${KIND[d.kind ?? 'doc'].tint}`}>{KIND[d.kind ?? 'doc'].icon}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{d.title}</p>
@@ -337,9 +337,15 @@ function ReminderList({ title, items, muted, onToggle, onDelete, onOpenChat }: {
   )
 }
 
-function Card({ children, fresh }: { children: ReactNode; fresh?: boolean }) {
+function Card({ children, fresh, href, label }: { children: ReactNode; fresh?: boolean; href?: string; label?: string }) {
   return (
-    <div className={`group flex flex-col justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 ${fresh ? 'flash-in' : ''}`}>
+    <div
+      className={`group relative flex flex-col justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 ${fresh ? 'flash-in' : ''} ${
+        href ? 'transition hover:border-stone-300 hover:shadow-sm dark:hover:border-stone-700' : ''
+      }`}
+    >
+      {/* The whole card opens the file; controls in the footer sit above this link (z-10). */}
+      {href && <a href={href} target="_blank" rel="noreferrer" aria-label={label} className="absolute inset-0 z-0 rounded-2xl" />}
       {children}
     </div>
   )
@@ -347,7 +353,7 @@ function Card({ children, fresh }: { children: ReactNode; fresh?: boolean }) {
 
 function Footer({ createdAt, chatId, onOpenChat, children }: { createdAt: string; chatId?: string | null; onOpenChat: (id: string) => void; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 text-xs text-stone-500 dark:text-stone-400">
+    <div className="relative z-10 flex items-center gap-3 text-xs text-stone-500 dark:text-stone-400">
       <span>{timeAgo(createdAt)}</span>
       {chatId && (
         <button onClick={() => onOpenChat(chatId)} className="hover:text-brand-600 hover:underline">

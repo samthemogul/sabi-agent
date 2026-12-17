@@ -61,6 +61,13 @@ export function SignIn({ onIntent }: { onIntent?: () => void }) {
       </button>
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
       <p className="mt-10 max-w-xs text-xs text-stone-400">Your chats and records are private to your account.</p>
+      <p className="mt-2 text-xs text-stone-400">
+        <a href="/about" className="hover:text-stone-600 hover:underline dark:hover:text-stone-200">About</a>
+        {' · '}
+        <a href="/privacy" className="hover:text-stone-600 hover:underline dark:hover:text-stone-200">Privacy</a>
+        {' · '}
+        <a href="/terms" className="hover:text-stone-600 hover:underline dark:hover:text-stone-200">Terms</a>
+      </p>
     </div>
   )
 }

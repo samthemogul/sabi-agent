@@ -3,6 +3,7 @@ services:
     name: sabi-api
     runtime: python
     rootDir: backend
+    region: frankfurt        # same region as Firestore (europe-west3) and closest to Nigeria
     plan: starter            # paid: no sleep/cold starts. Free tier works but sleeps after inactivity.
     buildCommand: pip install -r requirements.txt
     # Async app: each worker handles many concurrent requests; workers add CPU parallelism.
@@ -17,8 +18,8 @@ services:
         sync: false
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-service-account.json   # add the JSON as a Render Secret File
-      - key: TOOL_SECRET
-        generateValue: true
+      - key: TOOL_SECRET           # must equal the value create_agent.py puts in the agent's tool headers
+        sync: false
       - key: SESSION_SIGNING_KEY
         generateValue: true
       - key: RESEND_API_KEY
@@ -59,6 +60,8 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+      - key: EMAIL_DAILY_LIMIT
+        value: "50"
       - key: RESEARCH_MODEL
         value: claude-opus-5-5
       - key: TITLE_MODEL

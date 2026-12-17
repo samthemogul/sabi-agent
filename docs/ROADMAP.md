@@ -580,6 +580,50 @@ in our backend is 5–12 ms p50, which doesn't matter here.
 - Skipped on purpose: making the activity-log write non-blocking. It would save about 10–20 ms of
   a turn that's about 1 s, and it risks losing audit rows.
 
+### Fixes from the first real-account run (17 Dec)
+- Research failed live with `400 Country code NG is not supported`. The search tool's
+  `user_location` was dropped; Nigeria is in the task prompt instead.
+- **Idempotent side-effect tools** (`idempotency.py`):
+  - Sabi had started the same research twice and then told the user, before any results existed,
+    that it "couldn't confirm".
+  - Now `send_email`, `send_sms`, the `create_*` tools, `research`, `save_note` and
+    `track_application` run once per (chat, tool, normalised args) window, using an atomic
+    `create()` claim. Repeats get the first result marked `duplicate: true` and aren't shown as
+    new cards. A failed call can be retried.
+  - Research also allows one running job per chat, which catches re-phrased repeats.
+  - The research start result now says "results are NOT available yet, don't state findings".
+- Prompt:
+  - "Never announce an action without calling the tool in the same reply". The old "say a line,
+    then act" rule had produced "Oya, I'll put it together…" with no tool call.
+  - "Resources / links / guides" requests go to research. Live: 2/2 now call research at once.
+- Pre-tool speech is forced on slow tools (ElevenLabs `pre_tool_speech: force`, typing sound),
+  plus a "Writing your Google Doc…" card from `agent_tool_request`.
+- Product images: the model passes the fetched page's og:image. Jumia images come from the product
+  number (Jumia returns 403 to server fetches); other stores' og:image is read server-side behind
+  an SSRF guard.
+- Research cost: the first real job cost $1.78 (394k uncached input tokens). Prompt caching is
+  now on (verified live: the second call read 7.9k tokens from cache), and the cost per job is
+  recorded in `usage.costUsd`.
+- **The user's own Drive** (user decision, 17 Dec: full access, read **and edit**):
+  - Scope `auth/drive` (restricted), requested incrementally (`needs: "google_drive"`, plus a
+    Connectors "Your Google Drive" card).
+  - Tools: `search_drive`, `read_drive_file` (Docs/Slides export to text; Sheets every tab up to
+    400 rows; 24k chars max); `edit_doc` (append via Docs API, replace with replaceAllText and an
+    error if nothing matched, rewrite via a Drive media update so the id and link stay the same);
+    `edit_sheet` (values append / update, `USER_ENTERED`).
+  - Guards: file ids are validated; editing needs `capabilities.canEdit`; the file type must
+    match; edits are idempotent.
+  - Prompt: read before you describe or edit, say the exact change and wait for yes, prefer
+    append/replace over rewrite, mention Version history.
+  - Privacy: file text goes to the agent but is **never stored**: the activity log and the chat
+    card keep only the name and size. The privacy page is updated.
+  - **Publishing cost:** `drive` is a restricted scope. Up to 100 users while unverified, which is
+    fine for the demo. A public launch needs Google's restricted-scope verification plus a yearly
+    CASA security assessment.
+  - Tests: 4 new (75 total).
+- [ ] At deploy: a Firestore TTL policy on `idempotency.expiresAt`:
+      `gcloud firestore fields ttls update expiresAt --collection-group=idempotency --enable-ttl --project sabiagentng`
+
 ### Then: deploy & demo (from the original spec)
 - [ ] Render (backend + secret file for the service account) and Vercel (frontend). Point the agent
       tools at the Render URL with `create_agent.py --agent-id … --backend-url …`.

@@ -295,6 +295,7 @@ async def title_chat(chat_id: str, user: User = Depends(current_user)) -> dict[s
 
 class ConnectRequest(BaseModel):
     calendar: bool = False
+    drive: bool = False  # full Drive: find, read and edit the user's own files
     return_to: str = Field(default="/library", max_length=300)
 
 
@@ -324,6 +325,7 @@ async def google_connect(body: ConnectRequest, user: User = Depends(current_user
     current = await gw.status(user.uid)
     try:
         return {"auth_url": gw.auth_url(user.uid, calendar=body.calendar or current["calendar"],
+                                        drive=body.drive or current["drive"],
                                         return_to=body.return_to, already=current["scopes"])}
     except gw.GoogleError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

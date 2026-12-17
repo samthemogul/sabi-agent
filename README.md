@@ -82,6 +82,8 @@ the user's activity log with timing. More detail: [docs/architecture.md](docs/ar
 | `track_application` / `update_application_status` | Job applications, Applied → Interview → Offer… |
 | `send_email` / `send_sms` | Real email (Resend/SMTP) and SMS (Termii/Twilio, Nigerian numbers normalised, daily cap). Always confirmed first. |
 | `create_doc` / `create_sheet` / `create_slides` | Sabi writes the content; it's saved to your Google Drive (`drive.file` scope). |
+| `search_drive` / `read_drive_file` | Find and read the user's own Drive files (Docs, every tab of a Sheet, Slides, text). |
+| `edit_doc` / `edit_sheet` | Edit the user's Doc (append, replace wording, rewrite) or Sheet (append rows, update cells), only after they confirm. Undo via Version history. |
 | `create_calendar_event` | Google Calendar, after confirmation. |
 | `end_of_day_report` | A digest of your day: reminders done, missed and tomorrow; notes; applications; messages; files. |
 | `research` | Starts a background web-research job (plan → search → read → products → summary). |

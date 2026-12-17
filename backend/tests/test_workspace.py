@@ -247,8 +247,8 @@ async def test_send_sms_via_termii_with_daily_cap(client, alice):
         route = m.post("https://v3.api.termii.com/api/sms/send").mock(
             return_value=httpx.Response(200, json={"message_id": "9122821270554876574", "message": "Successfully Sent"}))
         tok = await session_for(client, alice)
-        for _ in range(3):
-            r = (await client.post("/tools/send_sms", json={"to": "0803 123 4567", "message": "I go reach 5pm"},
+        for i in range(3):  # distinct messages: identical ones are deduplicated (idempotency)
+            r = (await client.post("/tools/send_sms", json={"to": "0803 123 4567", "message": f"I go reach {5 + i}pm"},
                                    headers=tool_headers(tok))).json()
             assert r["ok"] and r["result"]["to"] == "+2348031234567", r
         sent = json.loads(route.calls[0].request.content)

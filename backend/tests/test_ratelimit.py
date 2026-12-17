@@ -55,8 +55,8 @@ async def test_email_daily_cap(client, alice, monkeypatch):
             m.route(host="127.0.0.1").pass_through()
             m.post("https://api.resend.com/emails").mock(return_value=httpx.Response(200, json={"id": "em_1"}))
             tok = await session_for(client, alice)
-            body = {"to": "ada@example.com", "subject": "Hi", "body": "Hello"}
-            out = [(await client.post("/tools/send_email", json=body, headers=tool_headers(tok))).json() for _ in range(3)]
+            out = [(await client.post("/tools/send_email", json={"to": "ada@example.com", "subject": f"Hi {i}", "body": "Hello"},
+                                      headers=tool_headers(tok))).json() for i in range(3)]
         assert [o["ok"] for o in out] == [True, True, False] and "limit of 2 emails" in out[2]["error"]
     finally:
         object.__setattr__(settings, "resend_api_key", "")

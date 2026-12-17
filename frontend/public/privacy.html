@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Privacy Policy · Sabi</title>
+<link rel="icon" href="/favicon.svg" />
+<link rel="stylesheet" href="/_legal.css" />
+</head>
+<body>
+<main>
+<header><img src="/favicon.svg" alt="" /><a href="/">Sabi</a></header>
+<h1>Privacy Policy</h1>
+<p class="muted">Last updated: 17 December 2026 (Drive access added)</p>
+
+<p>Sabi is a personal assistant you talk to or type to. This page explains what data Sabi uses, why, who processes it, and how you can delete it. In short: your data is used only to do what you ask, it is never sold, and it is never used for advertising.</p>
+
+<h2>What we collect</h2>
+<ul>
+<li><b>Account:</b> your name, email and profile photo from Google Sign-In.</li>
+<li><b>Chats:</b> the messages you type or say (as text transcripts) and Sabi's replies.</li>
+<li><b>Things you ask Sabi to keep:</b> notes, reminders, job applications, research results, and a record of files, emails and texts Sabi created or sent for you.</li>
+<li><b>Activity log:</b> a record of each action Sabi took for you (what, when, success or failure), shown to you in the Library.</li>
+<li><b>Device notifications:</b> if you turn on reminder notifications, a push address for your device.</li>
+</ul>
+
+<h2>Voice and camera</h2>
+<p>Your voice is streamed to our voice provider to be transcribed and answered; we keep the text transcript, not audio recordings. During <b>live video</b>, still frames from your camera are sent to our voice provider only while the call is on and only to answer your questions. We do not store camera images.</p>
+
+<h2>Google account access (only if you connect it)</h2>
+<p>If you choose to connect Google in Connectors, Sabi asks for:</p>
+<ul>
+<li><b>Files Sabi creates</b> (<code>drive.file</code>): to create the Docs, Sheets and Slides you ask for.</li>
+<li><b>Your Google Drive</b> (<code>drive</code>), requested separately and only if you allow it (the first time you ask about one of your own files, or in Connectors): to <b>find</b> and <b>read</b> the files you ask about (for example "my CV" or "the December sales sheet"), and to <b>edit</b> a Doc or Sheet when you ask. Sabi only opens files to do something you asked for, tells you exactly what it will change and waits for your OK before any edit, and never deletes, moves or shares your files. Every edit can be undone from the file's Version history.</li>
+<li><b>Google Calendar events</b> (<code>calendar.events</code>), requested only when you first ask Sabi to add an event: to create the events you confirm.</li>
+</ul>
+<p>When Sabi reads a file for you, its text is sent to our conversation provider (ElevenLabs, and the language model it runs) only to answer your request in that conversation. We do not keep copies of your file contents on our servers.</p>
+<p>Your Google refresh token is stored encrypted and is used only to perform the actions you request. You can disconnect at any time in Connectors, which revokes Sabi's access. Sabi's use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. We do not use Google data for advertising or to train AI models.</p>
+
+<h2>Who processes your data</h2>
+<table>
+<tr><th>Provider</th><th>What for</th></tr>
+<tr><td>Google Firebase (Firestore, Authentication), region europe-west3</td><td>Sign-in and storing your chats and Library</td></tr>
+<tr><td>ElevenLabs (and the language model provider it uses for replies)</td><td>Voice and text conversation (speech recognition, the assistant's replies, speech), live-video frames, and the text of files you ask Sabi to read</td></tr>
+<tr><td>Anthropic</td><td>Web research jobs you start, and short chat titles</td></tr>
+<tr><td>Resend</td><td>Sending emails you confirm</td></tr>
+<tr><td>Render, Vercel</td><td>Hosting the app and its server</td></tr>
+<tr><td>Your browser's push service (e.g. Google, Apple, Mozilla)</td><td>Delivering reminder notifications</td></tr>
+</table>
+<p>These providers process data on our behalf to run the service. We don't sell or rent your data.</p>
+
+<h2>Keeping and deleting your data</h2>
+<p>Your data stays until you delete it. You can delete chats, notes, reminders and applications in the app at any time. To delete your whole account and everything in it, email us from your account's address and we'll do it within 30 days.</p>
+
+<h2>Security</h2>
+<p>Data is encrypted in transit. Each user's data is isolated by security rules so only you can read it. Actions that send things (email, calendar events, texts) are only done after you confirm them.</p>
+
+<h2>Children</h2>
+<p>Sabi is not intended for children under 13.</p>
+
+<h2>Changes and contact</h2>
+<p>We'll update this page if anything changes and update the date above. Questions or deletion requests: contact the support email shown on Sabi's Google sign-in screen, or reach us through the app's listing.</p>
+</main>
+</body>
+</html>

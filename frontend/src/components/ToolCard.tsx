@@ -20,29 +20,37 @@ const META: Record<string, { icon: string; title: string }> = {
   end_of_day_report: { icon: '🌙', title: 'Your day' },
   get_activity_log: { icon: '🧾', title: 'Checked activity' },
   research: { icon: '🔎', title: 'Research' },
+  search_drive: { icon: '🗂️', title: 'Searched your Drive' },
+  read_drive_file: { icon: '📖', title: 'Read your file' },
+  edit_doc: { icon: '✍️', title: 'Google Doc updated' },
+  edit_sheet: { icon: '✍️', title: 'Google Sheet updated' },
 }
 
 const FILE_APP: Record<string, string> = { doc: 'Google Docs', sheet: 'Google Sheets', slides: 'Google Slides' }
+const item_app = (kind?: string) => FILE_APP[kind ?? 'doc'] ?? 'Google Drive'
 
 const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined)
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const arr = (v: unknown) => (Array.isArray(v) ? v : [])
 
+/** Looks like a button; the whole card around it is the actual link (see ToolCard). */
 function OpenLink({ href, children }: { href?: string; children: ReactNode }) {
   if (!href) return null
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200"
-    >
+    <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-white transition group-hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:group-hover:bg-stone-200">
       {children}
       <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
         <path d="M7 17L17 7M9 7h8v8" />
       </svg>
-    </a>
+    </span>
   )
+}
+
+/** Where a successful card leads when clicked: the file, the event, or the saved digest. */
+function cardHref(tool: string, r: Record<string, unknown> | undefined): string | undefined {
+  if (!r) return undefined
+  const u = str(r.url) ?? (tool === 'end_of_day_report' ? str(obj(r.doc).url) : undefined)
+  return u && /^https:\/\//.test(u) ? u : undefined
 }
 
 function Body({ tool, r }: { tool: string; r: Record<string, unknown> }) {
@@ -92,7 +100,14 @@ function Body({ tool, r }: { tool: string; r: Record<string, unknown> }) {
         <>
           <p className="font-medium">{str(r.title)}</p>
           <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-            {r.rows != null ? `${str(r.rows)} rows · ` : r.slides != null ? `${str(r.slides)} slides · ` : ''}Saved in your Library and Google Drive
+            {r.rows != null
+              ? Number(r.rows) > 0
+                ? `${str(r.rows)} rows · `
+                : 'Ready for entries · '
+              : r.slides != null
+                ? `${Math.max(1, Number(r.slides) - 1)} slides + title · `
+                : ''}
+            Saved in your Library and Google Drive
           </p>
           <OpenLink href={str(r.url)}>Open in {FILE_APP[str(r.kind) ?? 'doc']}</OpenLink>
         </>
@@ -135,32 +150,88 @@ function Body({ tool, r }: { tool: string; r: Record<string, unknown> }) {
         </>
       )
     }
+    case 'search_drive': {
+      const files = arr(r.files).map(obj)
+      if (!files.length) return <p className="text-xs text-stone-500 dark:text-stone-400">Nothing matched “{str(r.query)}”.</p>
+      return (
+        <ul className="space-y-1">
+          {files.slice(0, 5).map((f) => (
+            <li key={str(f.file_id)} className="flex items-center gap-2 text-[13px]">
+              <span aria-hidden>{({ doc: '📄', sheet: '📊', slides: '📽️' } as Record<string, string>)[str(f.kind) ?? ''] ?? '📁'}</span>
+              {str(f.url) ? (
+                <a href={str(f.url)} target="_blank" rel="noreferrer" className="min-w-0 truncate font-medium hover:underline">
+                  {str(f.name)}
+                </a>
+              ) : (
+                <span className="min-w-0 truncate font-medium">{str(f.name)}</span>
+              )}
+            </li>
+          ))}
+          {files.length > 5 && <li className="text-xs text-stone-400">+{files.length - 5} more</li>}
+        </ul>
+      )
+    }
+    case 'read_drive_file':
+      return (
+        <>
+          <p className="font-medium">{str(r.name)}</p>
+          <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">{Number(r.chars).toLocaleString()} characters read</p>
+          <OpenLink href={str(r.url)}>Open file</OpenLink>
+        </>
+      )
+    case 'edit_doc':
+    case 'edit_sheet':
+      return (
+        <>
+          <p className="font-medium">{str(r.title)}</p>
+          <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+            {r.rows_added != null
+              ? `${str(r.rows_added)} rows added`
+              : r.cells_updated != null
+                ? `${str(r.cells_updated)} cells updated`
+                : ({ append: 'Text added at the end', replace: 'Wording replaced', rewrite: 'Rewritten' } as Record<string, string>)[str(r.mode) ?? ''] ?? 'Updated'}
+            {' · '}Undo anytime from Version history
+          </p>
+          <OpenLink href={str(r.url)}>Open in {item_app(str(r.kind))}</OpenLink>
+        </>
+      )
     default:
       return r.count != null ? <p className="text-xs text-stone-500 dark:text-stone-400">{str(r.count)} found</p> : null
   }
 }
 
-function ConnectGoogle({ calendar, label }: { calendar: boolean; label?: string }) {
+function useConnectGoogle(calendar: boolean, drive = false) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const connect = async () => {
+    if (busy) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await api.connectGoogle({ calendar, drive })
+    } catch (e) {
+      setErr((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return { busy, err, connect }
+}
+
+function ConnectGoogle({ calendar, drive = false, label, state }: { calendar: boolean; drive?: boolean; label?: string; state?: ReturnType<typeof useConnectGoogle> }) {
+  const own = useConnectGoogle(calendar, drive)
+  const { busy, err, connect } = state ?? own
   return (
     <div className="mt-3">
       <button
-        onClick={async () => {
-          setBusy(true)
-          setErr(null)
-          try {
-            await api.connectGoogle({ calendar })
-          } catch (e) {
-            setErr((e as Error).message)
-            setBusy(false)
-          }
+        onClick={(e) => {
+          e.stopPropagation()
+          void connect()
         }}
         disabled={busy}
         className="inline-flex items-center gap-2 rounded-full bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-stone-700 disabled:opacity-60 dark:bg-white dark:text-stone-900"
       >
         <GoogleG className="size-3.5" />
-        {busy ? 'Opening Google…' : (label ?? (calendar ? 'Allow Google Calendar' : 'Connect Google'))}
+        {busy ? 'Opening Google…' : (label ?? (drive ? 'Let Sabi open your Drive files' : calendar ? 'Allow Google Calendar' : 'Connect Google'))}
       </button>
       {err && <p className="mt-1 text-xs text-red-600">{err}</p>}
     </div>
@@ -175,33 +246,79 @@ export function GoogleG({ className = 'size-4' }: { className?: string }) {
   )
 }
 
+export const PENDING: Record<string, string> = {
+  create_doc: 'Writing your Google Doc…',
+  create_sheet: 'Building your Google Sheet…',
+  create_slides: 'Making your slides…',
+  create_calendar_event: 'Adding it to your calendar…',
+  send_email: 'Sending the email…',
+  send_sms: 'Sending the text…',
+  end_of_day_report: 'Putting your day together…',
+  research: 'Starting the research…',
+  search_drive: 'Looking through your Drive…',
+  read_drive_file: 'Reading your file…',
+  edit_doc: 'Updating your doc…',
+  edit_sheet: 'Updating your sheet…',
+  save_note: 'Saving it…',
+  list_notes: 'Checking your notes…',
+  track_application: 'Saving the application…',
+  update_application_status: 'Updating the application…',
+  get_activity_log: 'Checking activity…',
+}
+
+/** Shown from the moment Sabi starts a tool until its result arrives. */
+export function PendingToolCard({ tool }: { tool: string }) {
+  const meta = META[tool] ?? { icon: '🛠️', title: tool.replace(/_/g, ' ') }
+  return (
+    <div role="status" className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900">
+      <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
+      <span className="flex-1 font-medium">{PENDING[tool] ?? `Working on ${meta.title.toLowerCase()}…`}</span>
+      <span className="text-base leading-none">{meta.icon}</span>
+    </div>
+  )
+}
+
 export function ToolCard({ item }: { item: ToolItem }) {
   const meta = META[item.tool] ?? { icon: '🛠️', title: item.tool.replace(/_/g, ' ') }
+  const needsGoogle = !item.ok && (item.needs === 'google' || item.needs === 'google_calendar' || item.needs === 'google_drive')
+  const connect = useConnectGoogle(item.needs === 'google_calendar', item.needs === 'google_drive')
+  if (item.tool === 'research' && item.ok) return <ResearchCard jobId={str(item.result?.job_id)} />
   if (!item.ok) {
-    const needsGoogle = item.needs === 'google' || item.needs === 'google_calendar'
     return (
       <div
+        {...(needsGoogle ? { role: 'button', tabIndex: 0, onClick: () => void connect.connect(), onKeyDown: (e: React.KeyboardEvent) => e.key === 'Enter' && void connect.connect() } : {})}
         className={`w-full max-w-sm rounded-2xl border px-4 py-3 text-sm ${
-          needsGoogle ? 'border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900' : 'border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40'
+          needsGoogle
+            ? 'cursor-pointer border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-sm dark:border-stone-800 dark:bg-stone-900'
+            : 'border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40'
         }`}
       >
         <p className={`font-medium ${needsGoogle ? '' : 'text-red-800 dark:text-red-300'}`}>
           {meta.icon} {needsGoogle ? 'Google connection needed' : `${meta.title.replace(/ (sent|created|saved.*|tracked|updated)$/i, '')} didn’t go through`}
         </p>
         {item.error && <p className={`mt-1 text-xs ${needsGoogle ? 'text-stone-500' : 'text-red-700 dark:text-red-400'}`}>{item.error}</p>}
-        {needsGoogle && <ConnectGoogle calendar={item.needs === 'google_calendar'} />}
+        {needsGoogle && <ConnectGoogle calendar={item.needs === 'google_calendar'} drive={item.needs === 'google_drive'} state={connect} />}
       </div>
     )
   }
-  if (item.tool === 'research') return <ResearchCard jobId={str(item.result?.job_id)} />
-  return (
-    <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900">
+  const href = cardHref(item.tool, item.result)
+  const body = (
+    <>
       <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-brand-700 dark:text-brand-500">
         <span className="grid size-5 place-items-center rounded-full bg-brand-50 dark:bg-brand-700/25">✓</span>
         {meta.title}
         <span className="ml-auto text-base leading-none">{meta.icon}</span>
       </div>
       {item.result ? <Body tool={item.tool} r={item.result} /> : <p className="text-xs text-stone-400">Done.</p>}
-    </div>
+    </>
+  )
+  const cls = 'w-full max-w-sm rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900'
+  // The whole card is the link when there's something to open (doc, sheet, slides, event, digest).
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer" className={`group block ${cls} transition hover:border-stone-300 hover:shadow-md dark:hover:border-stone-700`}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls}>{body}</div>
   )
 }

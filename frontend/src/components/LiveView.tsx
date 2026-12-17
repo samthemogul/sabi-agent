@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Camera } from '../lib/useCamera'
 import type { SabiChat } from '../lib/useSabiChat'
+import { PENDING } from './ToolCard'
 
 /**
  * Live video call with Sabi: the camera fills the screen and you just talk. While you speak, the
@@ -45,6 +46,7 @@ export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
     return () => cancelAnimationFrame(raf)
   }, [chat])
 
+  const working = [...chat.items].reverse().find((i) => i.kind === 'pending')
   const status = !connected ? 'Connecting…' : chat.isSpeaking ? 'Sabi dey talk' : chat.isMuted ? 'Mic muted' : 'Sabi dey watch & listen'
 
   return (
@@ -74,6 +76,12 @@ export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
       {/* Bottom: captions + controls */}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pb-[max(env(safe-area-inset-bottom),1.25rem)] pt-16">
         <div className="mx-auto max-w-xl space-y-2 text-center" aria-live="polite">
+          {working?.kind === 'pending' && (
+            <p className="mx-auto flex w-fit items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-medium backdrop-blur">
+              <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              {PENDING[working.tool] ?? 'Working on it…'}
+            </p>
+          )}
           {you && <p className="line-clamp-2 text-sm text-white/70">{you}</p>}
           {sabi && <p className="line-clamp-4 text-lg font-medium leading-snug drop-shadow">{sabi.replace(/[*_#`|>]/g, '')}</p>}
         </div>

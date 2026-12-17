@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import logging
 
+import idempotency
 import observability
 from config import settings
 
@@ -273,7 +274,7 @@ TOOLS["research"] = (ResearchInput, start_research,
                      "check current facts, opportunities, prices. Runs in the background; results appear live in the chat.")
 
 # List-style results are large and only useful live; store just their size in the activity log.
-_SUMMARISE_IN_LOG = {"list_notes", "get_activity_log"}
+_SUMMARISE_IN_LOG = {"list_notes", "get_activity_log", "search_drive", "read_drive_file"}  # never store file contents
 
 
 # --------------------------------------------------------------------------
@@ -305,7 +306,10 @@ async def run_tool(store: UserStore, name: str, raw_args: dict[str, Any] | None,
         if spec is None:
             raise ToolError(f"Unknown tool: {name}")
         model, fn, _ = spec
-        result = await fn(store, model.model_validate(raw_args), ctx)
+        parsed = model.model_validate(raw_args)
+        # Side-effect tools run once per (chat, tool, args) window: repeats return the first result.
+        result = await idempotency.run_once(store, name, ctx.get("chat_id"), parsed.model_dump(),
+                                            lambda: fn(store, parsed, ctx))
     except Exception as exc:  # noqa: BLE001 - every failure must be logged and surfaced
         msg = _friendly_error(exc)
         needs = getattr(exc, "needs", None)
@@ -317,7 +321,8 @@ async def run_tool(store: UserStore, name: str, raw_args: dict[str, Any] | None,
 
     result = to_json(result)
     observability.record_tool(name, source, True, (time.perf_counter() - started) * 1000)
-    stored = {"count": result.get("count")} if name in _SUMMARISE_IN_LOG else result
+    stored = ({k: result.get(k) for k in ("count", "name", "chars") if result.get(k) is not None}
+              if name in _SUMMARISE_IN_LOG else result)
     await store.log_activity({**entry, "success": True, "result": stored,
                               "durationMs": round((time.perf_counter() - started) * 1000, 2)})
     return result

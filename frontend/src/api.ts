@@ -35,10 +35,10 @@ export const api = {
   googleStatus: () => request<GoogleStatus>('/api/integrations/google'),
   connectors: () => request<ConnectorsStatus>('/api/connectors'),
   /** Sends the browser to Google's consent screen; Google returns to `returnTo` with ?google=… */
-  connectGoogle: async (opts: { calendar?: boolean; returnTo?: string } = {}) => {
+  connectGoogle: async (opts: { calendar?: boolean; drive?: boolean; returnTo?: string } = {}) => {
     const { auth_url } = await request<{ auth_url: string }>('/api/integrations/google/connect', {
       method: 'POST',
-      body: JSON.stringify({ calendar: !!opts.calendar, return_to: opts.returnTo ?? window.location.pathname }),
+      body: JSON.stringify({ calendar: !!opts.calendar, drive: !!opts.drive, return_to: opts.returnTo ?? window.location.pathname }),
     })
     window.location.assign(auth_url)
   },
@@ -50,6 +50,7 @@ export interface GoogleStatus {
   connected: boolean
   email: string | null
   calendar: boolean
+  drive: boolean
 }
 
 export interface ConnectorsStatus {

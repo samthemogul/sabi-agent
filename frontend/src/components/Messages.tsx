@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ChatItem } from '../lib/useSabiChat'
 import { Markdown } from './Markdown'
-import { ToolCard } from './ToolCard'
+import { PendingToolCard, ToolCard } from './ToolCard'
 
 export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boolean }) {
   const end = useRef<HTMLDivElement>(null)
@@ -19,9 +19,15 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
     if (nearInner) end.current?.scrollIntoView({ block: 'end' })
   }, [streamingLen])
 
+  // Older chats may hold two cards for one research job (before tools were idempotent): show it once.
+  const seenJobs = new Set<string>()
   return (
     <div className="space-y-3 py-6">
       {items.map((item) => {
+        if (item.kind === 'tool' && item.tool === 'research' && typeof item.result?.job_id === 'string') {
+          if (seenJobs.has(item.result.job_id)) return null
+          seenJobs.add(item.result.job_id)
+        }
         if (item.kind === 'notice') {
           return (
             <p key={item.id} className={`text-center text-xs ${item.tone === 'error' ? 'text-red-600 dark:text-red-400' : 'text-stone-400'}`}>
@@ -30,6 +36,13 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
           )
         }
         if (item.kind === 'tool' && item.tool === 'look_at_camera') return null // saved by older builds
+        if (item.kind === 'pending') {
+          return (
+            <div key={item.id} className="flex min-w-0 sm:pl-10">
+              <PendingToolCard tool={item.tool} />
+            </div>
+          )
+        }
         if (item.kind === 'tool') {
           return (
             <div key={item.id} className="flex min-w-0 sm:pl-10">
@@ -54,7 +67,7 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
           </div>
         )
       })}
-      {waiting && (
+      {waiting && last?.kind !== 'pending' && (
         <div className="flex items-end gap-2">
           <Avatar />
           <div className="flex gap-1 rounded-3xl rounded-bl-lg bg-white px-4 py-3.5 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:ring-stone-800" aria-label="Sabi is typing">

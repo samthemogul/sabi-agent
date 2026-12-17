@@ -38,7 +38,7 @@ export default defineConfig({
         // (Firestore has its own offline cache in IndexedDB).
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/__/, /^\/api\//],
+        navigateFallbackDenylist: [/^\/__/, /^\/api\//, /^\/about/, /^\/privacy/, /^\/terms/],
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         importScripts: ['/push-sw.js'],

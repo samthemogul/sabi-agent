@@ -126,6 +126,8 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
   const [waiting, setWaiting] = useState(false)
   // The reply as it streams in, token by token; replaced by the saved message when it completes.
   const [live, setLive] = useState<{ chat: string; text: string } | null>(null)
+  // Tools Sabi has started but not finished (from agent_tool_request), shown as "Writing your doc…".
+  const [running, setRunning] = useState<{ callId: string; tool: string; chat: string; at: Date }[]>([])
 
   // Refs read from SDK callbacks (which outlive renders).
   const itemsRef = useRef<ChatItem[]>([])
@@ -238,12 +240,28 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       }
       // 'stop': keep showing it until the final agent_response is saved (onMessage clears it).
     },
+    onAgentToolRequest: (t) => {
+      const target = sessionChat.current
+      if (!target || HIDDEN_TOOLS.has(t.tool_name)) return
+      setWaiting(false)
+      setRunning((r) => [...r.filter((x) => x.callId !== t.tool_call_id), { callId: t.tool_call_id, tool: t.tool_name, chat: target, at: new Date() }])
+    },
     onAgentToolResponse: (t) => {
+      setRunning((r) => r.filter((x) => x.callId !== t.tool_call_id))
       if (HIDDEN_TOOLS.has(t.tool_name)) return // internal, no card in the chat
       if (seenCalls.current.has(t.tool_call_id)) return
       seenCalls.current.add(t.tool_call_id)
       const full = 'full_tool_result' in t ? (t.full_tool_result as string) : undefined
-      if (full) write({ kind: 'tool', callId: t.tool_call_id, tool: t.tool_name, ...parseToolResult(full) })
+      const parsed = full ? parseToolResult(full) : undefined
+      // A repeated action the backend refused to redo: the first call's card is already in the chat.
+      if (parsed?.result?.duplicate === true) return
+      // The agent gets a file's full text; the saved card keeps only its name and size (privacy).
+      if (parsed?.result && 'content' in parsed.result) {
+        const { content: _dropped, ...rest } = parsed.result
+        void _dropped
+        parsed.result = rest
+      }
+      if (parsed) write({ kind: 'tool', callId: t.tool_call_id, tool: t.tool_name, ...parsed })
       else void fillToolFromLog(t.tool_call_id, t.tool_name, sessionChat.current)
     },
     onConnect: () => {
@@ -257,6 +275,7 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       closeWhenIdle.current = null
       setWaiting(false)
       setLive(null)
+      setRunning([])
       frames.current = []
       setMode('idle')
       seenCalls.current.clear()
@@ -483,6 +502,16 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     [conversation, userId],
   )
 
+  /** Stop Sabi mid-reply (text chat): end the session; the next message reopens it with the history. */
+  const stop = useCallback(() => {
+    pending.current = pending.current.filter((p) => p.chat !== chatId)
+    nextStart.current = null
+    setWaiting(false)
+    setLive(null)
+    setRunning([])
+    if (convRef.current.status !== 'disconnected') convRef.current.endSession()
+  }, [chatId])
+
   /** Live video call: full-screen camera + voice. Sabi watches while you talk. */
   const startLive = useCallback(async () => {
     if (!navigator.onLine) {
@@ -558,11 +587,12 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
 
   const items = useMemo(() => {
     const out = [...persisted, ...notices]
+    for (const r of running) if (r.chat === chatId) out.push({ kind: 'pending', id: `pending-${r.callId}`, tool: r.tool, createdAt: r.at })
     if (live && live.chat === chatId && live.text) {
       out.push({ kind: 'text', id: 'live-reply', role: 'agent', text: live.text, via: 'text', streaming: true, createdAt: new Date() })
     }
     return out
-  }, [persisted, notices, live, chatId])
+  }, [persisted, notices, live, running, chatId])
 
   return {
     chatId,
@@ -578,6 +608,9 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     getInputVolume: conversation.getInputVolume,
     getOutputVolume: conversation.getOutputVolume,
     send,
+    stop,
+    // Sabi is thinking, writing, or running a tool in this chat (text): the Stop button shows.
+    replying: mode === 'text' && (waiting || running.some((r) => r.chat === chatId) || (!!live && live.chat === chatId)),
     videoOn,
     startLive,
     stopLive,

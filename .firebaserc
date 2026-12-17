@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "demo-sabi"
+    "default": "demo-sabi",
+    "prod": "sabiagentng"
   }
 }
