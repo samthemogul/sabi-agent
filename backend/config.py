@@ -29,6 +29,8 @@ class Settings:
     session_ttl_seconds: int = int(os.getenv("SESSION_TTL_SECONDS", str(2 * 60 * 60)))
 
     cors_origins: list[str] = field(default_factory=lambda: _list("CORS_ORIGINS", "*"))
+    metrics_token: str = os.getenv("METRICS_TOKEN", "")
+    trust_proxy: bool = os.getenv("TRUST_PROXY", "").lower() in ("1", "true", "yes")  # set on Render
 
     # Email
     resend_api_key: str = os.getenv("RESEND_API_KEY", "")
@@ -45,6 +47,7 @@ class Settings:
     twilio_auth_token: str = os.getenv("TWILIO_AUTH_TOKEN", "")
     twilio_from: str = os.getenv("TWILIO_FROM", "")
     sms_daily_limit: int = int(os.getenv("SMS_DAILY_LIMIT", "20"))  # per user: SMS costs real money
+    email_daily_limit: int = int(os.getenv("EMAIL_DAILY_LIMIT", "50"))  # per user: protects sender reputation
 
     # Google Workspace (Phase 3). OAuth "Web application" client from Google Cloud console.
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
@@ -84,6 +87,9 @@ class Settings:
                 object.__setattr__(self, "session_signing_key", "dev-only-insecure-signing-key-change-me-0123456789")
             else:
                 raise RuntimeError("SESSION_SIGNING_KEY must be set in production")
+        if not self.using_emulators and (not self.cors_origins or "*" in self.cors_origins):
+            # Production must name its web app origins (e.g. https://sabi.vercel.app).
+            raise RuntimeError("CORS_ORIGINS must list the app's origins in production (not '*')")
         if len(self.session_signing_key) < 32:
             raise RuntimeError("SESSION_SIGNING_KEY must be at least 32 characters")
         if not self.token_encryption_key:

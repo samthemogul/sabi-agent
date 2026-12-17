@@ -504,30 +504,81 @@ Built:
   - Headless Chromium always denies notifications, so delivery can't be tested in CI.
 - Later: data-light mode for product images; a daily digest push.
 
-### Phase 7: Scale, speed, hardening
-- [ ] Re-run the load tests against the Firestore backend: same mix, 50/200/500/1000 users, locally
-      and against Render. Add a stress test (ramp until failure) and a 30-minute soak test. Record
-      the results in `loadtest/results/` and a README table, before vs after.
-- [ ] Latency breakdown per voice turn: ASR end, LLM first token, tool start/end, TTS first audio.
-      Use ElevenLabs conversation metadata plus our tool timings. Publish p50/p95.
-- [ ] Optimisations:
-  - [ ] Choose the agent LLM for speed (compare 2–3 models on the same scripted turns).
-  - [ ] Keep tool responses small. Return only what the agent needs to say.
-  - [ ] Put the Render region close to ElevenLabs' region. Keep min 1 instance warm (no cold
-        starts).
-  - [ ] HTTP keep-alive, reused Firestore and Google clients, gzip.
-  - [ ] Run independent tool steps in parallel. Run Sheet appends in the background after the
-        Firestore write is acknowledged.
-- [ ] Rate limiting per uid and per IP: token bucket in memory per instance, plus a Firestore-backed
-      daily cap for paid APIs (search, email).
-- [ ] Observability: structured JSON logs with request ID and uid hash, an error tracker
-      (Sentry), and a `/metrics` endpoint or Render metrics.
-- [ ] Security pass:
-  - Firestore rules tests.
-  - Secret scanning.
-  - CORS locked to the Vercel domain.
-  - Agent allowlist restricted to the production domain (ElevenLabs → Security).
-- [ ] CI (GitHub Actions): lint, typecheck, backend tests on the emulator, frontend build.
+### Phase 7: Scale, speed, hardening ✅ locally (17 Dec; the Render + real Firestore numbers come with deploy)
+**Load (4 uvicorn workers, Firestore emulator, `loadtest/loadgen.py`, fresh `demo-load` project per run, 0% errors at every level):**
+
+| Users | Firestore rps | p50 | p95 | SQLite baseline (1 process) |
+|---|---|---|---|---|
+| 50 | 47.5 | 6.9 ms | 11.7 ms | 47 rps · p95 14 ms |
+| 200 | 189 | 5.3 ms | 12.2 ms | 62 rps · p95 5.6 s |
+| 300 | **282 (peak)** | 9.4 ms | 46 ms | — |
+| 500 | 247 | 556 ms | 2.95 s | 25 rps · p95 24 s (collapsed) |
+| 1000 | 171 | 3.2 s | 11.9 s | — |
+
+- **Where it breaks:** above about 280 rps the *emulator* is the bottleneck (one Java process at about
+  250% CPU, 1.5 GB heap). Our workers stay under 70% CPU and about 62 MB each. Requests queue, but
+  nothing fails, even at 1000 users.
+- **Soak (5 × 1 min, 150 users):** worker memory flat (no leak). p95 crept from 41 ms to 299 ms,
+  which is emulator data growth: it stayed slow after restarting *our* server and only recovers
+  with an emulator restart. The emulator isn't built for sustained load, so the real 30-minute
+  soak runs against Render + real Firestore.
+- A lesson recorded: the first stress run reused an emulator holding about 40k load-test docs,
+  and looked like a regression (p95 12 ms → 364 ms at 200 users). The same code on a clean project
+  gave 12 ms again. Load results only mean something on clean data.
+- `loadgen.py` now separates real failures from `ok:false` business answers (e.g. "no Paystack
+  application yet"). The latter were showing up as a 46–66% "error rate" on one endpoint.
+
+**Latency per voice turn** (`scripts/latency_report.py`, 60 real conversations, ElevenLabs turn
+metrics):
+
+| Stage | p50 | p95 |
+|---|---|---|
+| Turn-taking: silence before Sabi starts | 325 ms | 899 ms |
+| ASR: speech end → final transcript | 33 ms | 54 ms |
+| LLM (gpt-5.4-mini): first token / first sentence | 438 / 536 ms | 875 / 982 ms |
+| TTS: first audio byte | 64 ms | 93 ms |
+| **End to end (voice): silence → first audio** | **967 ms** | **1.97 s** |
+| End to end (text): message → first reply | 813 ms | 3.2 s (tool turns) |
+
+The biggest levers are the LLM (about 55%) and turn-taking (about 35%). Turn eagerness can be
+tuned in ElevenLabs (faster but more interruptions); decide with real voice tests. Tool execution
+in our backend is 5–12 ms p50, which doesn't matter here.
+
+**Hardening:**
+- [x] Rate limits (`ratelimit.py`, per-worker token buckets):
+  - Tools: 60/min, burst 20 per user. When limited, the agent gets `ok:false` with words it can
+    say, and the tool doesn't run. Same limit on MCP (429).
+  - App API: 240/min per user (429 + `Retry-After`).
+  - Per client IP on `/api/*` only: ElevenLabs calls `/tools` from a few shared IPs, so tools are
+    never IP-limited. `TRUST_PROXY` reads the real IP behind Render.
+  - Hard daily caps across workers, in Firestore: SMS 20, **email 50 (new)**, research 15.
+- [x] Observability (`observability.py`):
+  - Request ID on every request (incoming `X-Request-ID` if it's safe, else generated), echoed
+    in the response and in every log line. Shown as the "ref" in 500 errors.
+  - `LOG_FORMAT=json` for one-line JSON logs. Uids are only logged hashed.
+  - `/metrics` (Prometheus text): request counts and latency histograms per route template and
+    status; tool calls by tool, source and ok. It needs `METRICS_TOKEN`, and it's a 404 in
+    production without one.
+  - Optional Sentry (`SENTRY_DSN`) with PII scrubbing: hashed uid; no bodies, auth or session
+    headers.
+- [x] Security:
+  - Production refuses to start with `CORS_ORIGINS=*`.
+  - Secret scan of the whole git history: no key patterns, and none of the real `.env` values,
+    ever committed.
+  - `.gitleaks.toml` plus a gitleaks CI job.
+  - New rules tests: research is owner-read-only and not client-writable; push subscriptions and
+    `reminders_due` are never client-readable; the `attachment` field is value-checked.
+  - Still to do at deploy: restrict the ElevenLabs agent to the production domain (Agent →
+    Security).
+- [x] CI (`.github/workflows/ci.yml`):
+  - Backend tests on the Firebase emulators (`firebase emulators:exec`, Java 21, Python 3.12).
+  - Frontend oxlint, typecheck and build.
+  - Gitleaks.
+  - No real credentials needed.
+- **64 backend tests** (8 new: rate limits, email cap, request ids, metrics, JSON logs, rules for
+  the new collections).
+- Skipped on purpose: making the activity-log write non-blocking. It would save about 10–20 ms of
+  a turn that's about 1 s, and it risks losing audit rows.
 
 ### Then: deploy & demo (from the original spec)
 - [ ] Render (backend + secret file for the service account) and Vercel (frontend). Point the agent

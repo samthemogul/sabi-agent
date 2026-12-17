@@ -60,3 +60,35 @@ async def test_integrations_never_readable(alice):
     async with httpx.AsyncClient() as c:
         r = await c.get(f"{DOCS}/users/{alice['uid']}/integrations/google", headers=as_user(alice))
     assert r.status_code == 403
+
+
+async def test_phase4_to_6_collections(client, alice, bob, monkeypatch):
+    """Research jobs: owner-read only. Push subscriptions and the reminder queue: never client-readable."""
+    import research
+    from store import UserStore
+
+    async def fake(**_):
+        from types import SimpleNamespace as NS
+        return NS(stop_reason="end_turn", content=[NS(type="text", text="ok", model_dump=lambda: {})], usage=None)
+
+    monkeypatch.setattr(research, "call_model", fake)
+    job = await research.start_research(UserStore(alice["uid"]), research.ResearchInput(task="find x"), {})
+    sub = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k", "auth": "a"}}
+    await client.post("/api/push/subscribe", json=sub, headers=as_user(alice))
+    tok = await session_for(client, alice)
+    await client.post("/tools/save_note", json={"text": "r", "remind_at": "2030-01-01T09:00:00+01:00"}, headers=tool_headers(tok))
+
+    async with httpx.AsyncClient() as c:
+        research_doc = f"{DOCS}/users/{alice['uid']}/research/{job['job_id']}"
+        assert (await c.get(research_doc, headers=as_user(alice))).status_code == 200
+        assert (await c.get(research_doc, headers=as_user(bob))).status_code == 403
+        assert (await c.patch(research_doc, json={"fields": {"status": {"stringValue": "done"}}}, headers=as_user(alice))).status_code == 403
+        assert (await c.get(f"{DOCS}/users/{alice['uid']}/push", headers=as_user(alice))).status_code == 403
+        assert (await c.get(f"{DOCS}/reminders_due", headers=as_user(alice))).status_code == 403
+        # Messages: the camera attachment flag is value-checked.
+        chat = f"{DOCS}/users/{alice['uid']}/chats/c9/messages"
+        bad = {"fields": {"kind": {"stringValue": "text"}, "role": {"stringValue": "user"}, "text": {"stringValue": "hi"},
+                          "attachment": {"stringValue": "https://evil"}, "createdAt": {"timestampValue": "2026-12-17T10:00:00Z"}}}
+        assert (await c.post(chat, json=bad, headers=as_user(alice))).status_code == 403
+        bad["fields"]["attachment"] = {"stringValue": "camera"}
+        assert (await c.post(chat, json=bad, headers=as_user(alice))).status_code == 200

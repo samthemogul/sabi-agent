@@ -8,7 +8,9 @@ think-time. Reports throughput, error rate and latency percentiles per endpoint.
 The same mix as locustfile.py (use Locust when you want its web UI / distributed workers).
 Auth (Firestore backend): set SESSION_SIGNING_KEY (same as the server's) and the generator mints a
 session token per simulated account (--accounts N), so load is spread across N users' data exactly
-like production. SABI_TOOL_SECRET -> X-Sabi-Secret. App reads are no longer served by the backend
+like production. SABI_TOOL_SECRET -> X-Sabi-Secret. Each virtual user fires ~1 tool call/s, far above
+a real person, so start the target server with e.g. RATE_TOOLS_PER_MIN=100000 for throughput tests
+(otherwise you're measuring the per-user rate limiter, which is its own test). App reads are no longer served by the backend
 (browsers subscribe to Firestore directly), so the mix is tool calls only.
 """
 
@@ -61,19 +63,23 @@ def mint(uid: str, key: str) -> str:
                        "iss": "sabi-backend", "aud": "sabi-tools"}, key, algorithm="HS256")
 
 
-async def vuser(client, headers, stop_at, think, lat, errs):
+async def vuser(client, headers, stop_at, think, lat, errs, misses):
     await asyncio.sleep(random.random() * think)  # stagger start
     while time.perf_counter() < stop_at:
         method, path, body = random.choices(MIX, WEIGHTS)[0][1]()
         t0 = time.perf_counter()
         try:
             r = await client.request(method, path, json=body, headers=headers)
-            ok = r.status_code == 200 and (method == "GET" or r.json().get("ok"))
+            ok = r.status_code == 200
+            # 200 + ok:false is a business answer (e.g. "no application for Paystack yet"), not a failure.
+            miss = ok and method != "GET" and not r.json().get("ok")
         except Exception:  # noqa: BLE001
-            ok = False
+            ok, miss = False, False
         lat[path].append((time.perf_counter() - t0) * 1000)
         if not ok:
             errs[path] += 1
+        elif miss:
+            misses[path] += 1
         await asyncio.sleep(random.uniform(think * 0.5, think * 1.5))
 
 
@@ -96,12 +102,12 @@ async def main():
     accounts = [{**base, "x-sabi-session": mint(f"loadtest-user-{i:05d}", key)} if key else base
                 for i in range(max(1, a.accounts))]
 
-    lat, errs = defaultdict(list), defaultdict(int)
+    lat, errs, misses = defaultdict(list), defaultdict(int), defaultdict(int)
     limits = httpx.Limits(max_connections=a.users, max_keepalive_connections=a.users)
     async with httpx.AsyncClient(base_url=a.host, timeout=30, limits=limits) as client:
         start = time.perf_counter()
         stop_at = start + a.duration
-        await asyncio.gather(*(vuser(client, accounts[i % len(accounts)], stop_at, a.think, lat, errs) for i in range(a.users)))
+        await asyncio.gather(*(vuser(client, accounts[i % len(accounts)], stop_at, a.think, lat, errs, misses) for i in range(a.users)))
         elapsed = time.perf_counter() - start
 
     rows = {}
@@ -111,6 +117,7 @@ async def main():
         rows[path] = {
             "requests": len(xs), "rps": round(len(xs) / elapsed, 1), "errors": e,
             "error_rate": round(e / max(1, len(xs)) * 100, 2),
+            "tool_ok_false": sum(misses.values()) if path == "ALL" else misses[path],
             "p50_ms": round(pct(xs, 50), 1), "p95_ms": round(pct(xs, 95), 1), "p99_ms": round(pct(xs, 99), 1),
             "max_ms": round(max(xs), 1), "mean_ms": round(statistics.fmean(xs), 1),
         }

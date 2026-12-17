@@ -12,14 +12,21 @@ from __future__ import annotations
 import json
 import smtplib
 import time
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Any, Awaitable, Callable
 
 import anyio
 import httpx
+from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+import logging
+
+import observability
 from config import settings
+
+_log = logging.getLogger("sabi.tools")
 from store import UserStore, to_json
 
 # One shared HTTP client per process: connection reuse to the email provider.
@@ -134,7 +141,15 @@ def _send_via_smtp_sync(a: SendEmailInput) -> str:
     return msg.get("Message-ID", "") or "smtp-sent"
 
 
+async def _sent_last_24h(s: UserStore, collection: str) -> int:
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    result = await s.col(collection).where(filter=FieldFilter("createdAt", ">=", since)).count().get()
+    return int(result[0][0].value)
+
+
 async def send_email(s: UserStore, a: SendEmailInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    if (settings.resend_api_key or settings.smtp_host) and await _sent_last_24h(s, "emails") >= settings.email_daily_limit:
+        raise ToolError(f"You've reached today's limit of {settings.email_daily_limit} emails. Try again tomorrow.")
     if settings.resend_api_key:
         message_id, provider = await _send_via_resend(a), "resend"
     elif settings.smtp_host:
@@ -177,14 +192,7 @@ def normalize_phone(raw: str, default_cc: str = "234") -> str:
 
 
 async def _sms_sent_today(s: UserStore) -> int:
-    from datetime import datetime, timedelta, timezone
-
-    from google.cloud.firestore_v1.base_query import FieldFilter
-
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
-    agg = s.col("sms").where(filter=FieldFilter("createdAt", ">=", since)).count()
-    result = await agg.get()
-    return int(result[0][0].value)
+    return await _sent_last_24h(s, "sms")
 
 
 async def _send_via_termii(a: SendSmsInput) -> str:
@@ -301,11 +309,14 @@ async def run_tool(store: UserStore, name: str, raw_args: dict[str, Any] | None,
     except Exception as exc:  # noqa: BLE001 - every failure must be logged and surfaced
         msg = _friendly_error(exc)
         needs = getattr(exc, "needs", None)
+        observability.record_tool(name, source, False, (time.perf_counter() - started) * 1000)
+        _log.info("tool %s failed uid=%s: %s", name, observability.uid_hash(store.uid), msg[:160])
         await store.log_activity({**entry, "success": False, "error": msg, "needs": needs,
                                   "durationMs": round((time.perf_counter() - started) * 1000, 2)})
         raise ToolError(msg, needs=needs) from exc
 
     result = to_json(result)
+    observability.record_tool(name, source, True, (time.perf_counter() - started) * 1000)
     stored = {"count": result.get("count")} if name in _SUMMARISE_IN_LOG else result
     await store.log_activity({**entry, "success": True, "result": stored,
                               "durationMs": round((time.perf_counter() - started) * 1000, 2)})

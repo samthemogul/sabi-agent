@@ -70,6 +70,9 @@ async def client(app):
 
 @pytest.fixture(autouse=True)
 async def clean_emulators():
+    import ratelimit
+
+    ratelimit.reset_all()
     async with httpx.AsyncClient() as c:
         await c.delete(f"{FS}/emulator/v1/projects/{PROJECT}/databases/(default)/documents")
         await c.delete(f"{AUTH}/emulator/v1/projects/{PROJECT}/accounts")

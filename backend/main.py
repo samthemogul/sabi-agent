@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -42,7 +41,9 @@ from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import google_workspace as gw
+import observability
 import push
+import ratelimit
 import research
 import tools
 from auth import AuthError, User, authenticate_tool_call, current_user, mint_session
@@ -52,8 +53,9 @@ from google.cloud.firestore_v1 import async_transactional as firestore_transacti
 
 from store import UserStore
 
+observability.setup_logging()
+observability.setup_sentry()
 log = logging.getLogger("sabi")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",
@@ -78,17 +80,49 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Sabi API", version="2.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-Request-ID", "Retry-After"])
+app.add_middleware(observability.RequestContext)  # outermost: ids and timing cover everything
+
+
+def client_ip(request: Request) -> str:
+    # Behind Render's proxy the real client is the first X-Forwarded-For hop.
+    if settings.trust_proxy and (xff := request.headers.get("x-forwarded-for")):
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@app.middleware("http")
+async def ip_rate_limit(request: Request, call_next):
+    # Browser-facing /api only: /tools and /mcp come from ElevenLabs' few shared IPs.
+    if request.url.path.startswith("/api/") and request.method != "OPTIONS":
+        ok, wait = ratelimit.api_ips.allow(client_ip(request))
+        if not ok:
+            return JSONResponse({"detail": "Too many requests from this network. Try again shortly."}, status_code=429,
+                                headers={"Retry-After": str(max(1, round(wait)))})
+    return await call_next(request)
 
 
 @app.exception_handler(Exception)
 async def unhandled(request: Request, exc: Exception):
-    ref = uuid.uuid4().hex[:8]
+    ref = observability.request_id.get()  # same id as the X-Request-ID header and the logs
     log.exception("unhandled error ref=%s path=%s", ref, request.url.path)
     return JSONResponse(status_code=500, content={"detail": f"Internal error (ref {ref})"})
 
 
 # ---------------------------------------------------------------- app API
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics(authorization: str | None = Header(default=None)):
+    from fastapi.responses import PlainTextResponse
+
+    if settings.metrics_token:
+        if authorization != f"Bearer {settings.metrics_token}":
+            raise HTTPException(status_code=401, detail="Unauthorized")
+    elif not settings.using_emulators:
+        raise HTTPException(status_code=404, detail="Not found")  # never public in production
+    return PlainTextResponse(observability.metrics.render(), media_type="text/plain; version=0.0.4")
 
 
 @app.get("/health")
@@ -348,6 +382,10 @@ async def call_tool(
     except AuthError as exc:
         log.warning("tool auth rejected tool=%s reason=%s", tool_name, exc)
         raise HTTPException(status_code=401, detail="Unauthorized tool call") from exc
+    allowed, _ = ratelimit.tool_calls.allow(sess.uid)
+    if not allowed:  # a looping agent or a leaked session: tell the agent in words, don't run the tool
+        log.warning("tool rate limit uid=%s… tool=%s", sess.uid[:6], tool_name)
+        return {"ok": False, "error": "Too many actions in a short time. Wait a moment, then try again."}
     try:
         result = await tools.run_tool(UserStore(sess.uid), tool_name, args, "webhook", {"chat_id": sess.chat_id})
         return {"ok": True, "result": result}
@@ -379,6 +417,10 @@ class _MCPAuth:
         except AuthError:
             await send({"type": "http.response.start", "status": 401, "headers": [(b"content-type", b"application/json")]})
             await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
+            return
+        if not ratelimit.tool_calls.allow(sess.uid)[0]:
+            await send({"type": "http.response.start", "status": 429, "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": b'{"error":"rate limited"}'})
             return
         token = current_session.set(sess)
         try:

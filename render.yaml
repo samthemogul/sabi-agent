@@ -25,6 +25,14 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: TRUST_PROXY
+        value: "true"
+      - key: LOG_FORMAT
+        value: json
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: SENTRY_DSN
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: GOOGLE_CLIENT_ID

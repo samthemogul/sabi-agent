@@ -1,0 +1,8 @@
+# Secret-scan config (CI: gitleaks). Default rules, plus an allowlist for test fixtures:
+# backend/tests/ only holds fake keys (e.g. a throwaway Fernet key, "test-tool-secret").
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials used by the test-suite"
+paths = ['''backend/tests/.*''', '''loadtest/results/.*''']

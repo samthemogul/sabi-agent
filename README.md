@@ -94,15 +94,37 @@ returns `{"ok": false, "error": "..."}` and Sabi explains it in plain words.
 
 ## Performance
 
-- **First screen:** about 105 KB gzipped (React + Firebase Auth). Firestore, the voice SDK and
-  Markdown (about 414 KB) load lazily after sign-in and are precached by the service worker, so
-  repeat visits and offline launches are instant.
-- **Lighthouse (mobile, simulated slow 4G):** Performance 87 · Accessibility 100 · Best Practices
-  100 · SEO 100.
-- **Text replies:** first token in about 0.9 s (streamed).
-- **Live video:** about 1.6–2.1 s from the end of the question to the answer.
-- **Load test (SQLite baseline):** 47 rps at p95 14 ms with 50 users. The Firestore re-test is
-  in [the roadmap](docs/ROADMAP.md), Phase 7.
+**Voice turn latency** (60 real conversations; `scripts/latency_report.py` reads ElevenLabs turn metrics):
+
+| Stage | p50 | p95 |
+|---|---|---|
+| Turn-taking (waiting for you to finish) | 325 ms | 899 ms |
+| Speech recognition | 33 ms | 54 ms |
+| LLM first sentence (gpt-5.4-mini) | 536 ms | 982 ms |
+| TTS first audio | 64 ms | 93 ms |
+| **You stop talking → Sabi's voice starts** | **967 ms** | **1.97 s** |
+
+**Backend load** (4 workers, Firestore emulator, 0% errors at every level, up to 1000 users):
+
+| Users | rps | p95 | Same mix on the old SQLite backend |
+|---|---|---|---|
+| 200 | 189 | 12 ms | 62 rps, p95 5.6 s |
+| 300 | 282 (peak) | 46 ms | — |
+| 500 | 247 | 2.95 s | collapsed (p95 24 s) |
+
+Above about 280 rps the local Firestore *emulator* is the bottleneck, not the API (workers stay under 70%
+CPU and about 62 MB each). Production numbers on Render + Firestore: see [the roadmap](docs/ROADMAP.md).
+
+**App:**
+- The first screen is about 105 KB gzipped. The rest loads lazily and is precached for offline.
+- Lighthouse mobile: Performance 87 · Accessibility 100 · Best Practices 100 · SEO 100.
+- Text replies stream with the first token in about 0.9 s.
+- Live video answers in about 1.6–2.1 s.
+
+**Hardening:**
+- Per-user and per-IP rate limits, plus daily caps on SMS, email and research.
+- Request IDs and JSON logs, `/metrics`, optional Sentry.
+- CI: tests on the emulators, lint, typecheck, build and a secret scan.
 
 ## Install on your phone
 
@@ -140,7 +162,7 @@ python scripts/create_agent.py --backend-url https://YOUR-API --agent-id agent_x
 python scripts/create_agent.py --print-only                                         # print prompt + schemas
 ```
 
-**Tests:** `cd backend && .venv/bin/pytest` (56 tests against the emulators; Google, SMS, Claude
+**Tests:** `cd backend && .venv/bin/pytest` (64 tests against the emulators; Google, SMS, Claude
 and push are mocked).
 
 ## Deploy

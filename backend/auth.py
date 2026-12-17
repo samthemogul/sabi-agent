@@ -68,9 +68,16 @@ async def current_user(authorization: str | None = Header(default=None)) -> User
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Sign in required")
     try:
-        return await verify_id_token(authorization.split(" ", 1)[1].strip())
+        user = await verify_id_token(authorization.split(" ", 1)[1].strip())
     except AuthError as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired sign-in") from exc
+    import ratelimit  # noqa: PLC0415
+
+    ok, wait = ratelimit.api_calls.allow(user.uid)
+    if not ok:
+        raise HTTPException(status_code=429, detail="Too many requests. Slow down small.",
+                            headers={"Retry-After": str(max(1, round(wait)))})
+    return user
 
 
 # ---------------------------------------------------------------- session tokens
