@@ -361,11 +361,14 @@ def call(client: httpx.Client, method: str, path: str, payload: dict | None) -> 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--backend-url", default="http://localhost:8000")
+    ap.add_argument("--backend-url", default=os.getenv("AGENT_BACKEND_URL", "http://localhost:8000"),
+                    help="Where the agent's tools call (default $AGENT_BACKEND_URL, e.g. the Render URL)")
     ap.add_argument("--mode", choices=["webhook", "mcp"], default="webhook")
     ap.add_argument("--agent-id", default=None, help="Update this agent instead of creating one")
     ap.add_argument("--voice-id", default=os.getenv("ELEVENLABS_VOICE_ID"), help="TTS voice (optional)")
     ap.add_argument("--llm", default=os.getenv("ELEVENLABS_LLM"), help="Agent LLM id (see GET /v1/convai/llm/list)")
+    ap.add_argument("--allow-host", action="append", default=[h for h in os.getenv("AGENT_ALLOWED_HOSTS", "").split(",") if h],
+                    help="Only these web hosts may start conversations (repeatable), e.g. sabi-ng.vercel.app")
     ap.add_argument("--print-only", action="store_true")
     args = ap.parse_args()
 
@@ -461,6 +464,9 @@ def main() -> None:
             # Lets the web app open text-only chat sessions on the same agent.
             "overrides": {"conversation_config_override": {"conversation": {"text_only": True}}},
         }
+        if args.allow_host:
+            # Browsers can only start sessions from these hosts (blocks other sites embedding the agent).
+            platform_settings["auth"] = {"allowlist": [{"hostname": h} for h in args.allow_host]}
         if args.voice_id:
             conversation_config["tts"] = {"voice_id": args.voice_id}
 
