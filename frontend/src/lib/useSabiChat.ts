@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { appendMessage, useMessages, type Chat, type ChatItem, type NewChatItem } from './chats'
 import { db } from './firebase'
-import { languageByCode, voiceGreeting, type LanguageCode } from './languages'
+import { languageByCode, type LanguageCode } from './languages'
 
 export type { ChatItem } from './chats'
 
@@ -24,7 +24,7 @@ function loadLanguage(userId: string): LanguageCode {
 }
 
 /** Tool results arrive as a JSON string; webhook tools wrap them in {ok, result|error}, MCP in {content:[{text}]}. */
-function parseToolResult(raw: string): { ok: boolean; result?: Record<string, unknown>; error?: string } {
+function parseToolResult(raw: string): { ok: boolean; result?: Record<string, unknown>; error?: string; needs?: string } {
   try {
     let data = JSON.parse(raw)
     if (Array.isArray(data?.content) && typeof data.content[0]?.text === 'string') {
@@ -34,7 +34,7 @@ function parseToolResult(raw: string): { ok: boolean; result?: Record<string, un
         return { ok: !data.isError, error: data.isError ? data.content[0].text : undefined }
       }
     }
-    if (typeof data?.ok === 'boolean') return { ok: data.ok, result: data.result, error: data.error }
+    if (typeof data?.ok === 'boolean') return { ok: data.ok, result: data.result, error: data.error, needs: data.needs ?? data.result?.needs }
     return { ok: true, result: data }
   } catch {
     // Non-JSON payloads are transport errors (e.g. "Error code: 401"): keep the card, hide the jargon.
@@ -74,6 +74,8 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
   const [language, setLanguageState] = useState<LanguageCode>(() => loadLanguage(userId))
   const [mode, setMode] = useState<Mode>('idle')
   const [waiting, setWaiting] = useState(false)
+  // The reply as it streams in, token by token; replaced by the saved message when it completes.
+  const [live, setLive] = useState<{ chat: string; text: string } | null>(null)
 
   // Refs read from SDK callbacks (which outlive renders).
   const itemsRef = useRef<ChatItem[]>([])
@@ -145,6 +147,7 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       if (!text) return
       if (role === 'agent') {
         setWaiting(false)
+        setLive(null)
         // A reply for a chat the user has left: save it there, then close that session.
         if (closeWhenIdle.current !== null) window.setTimeout(endBackgroundSession, 1500)
       } else {
@@ -155,6 +158,16 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
         }
       }
       write({ kind: 'text', role, text: m.message, via: modeRef.current === 'voice' ? 'voice' : 'text' })
+    },
+    onAgentChatResponsePart: (part) => {
+      const target = sessionChat.current
+      if (!target) return
+      if (part.type === 'start') setLive({ chat: target, text: '' })
+      else if (part.type === 'delta' && part.text) {
+        setWaiting(false)
+        setLive((l) => ({ chat: target, text: (l?.chat === target ? l.text : '') + part.text }))
+      }
+      // 'stop': keep showing it until the final agent_response is saved (onMessage clears it).
     },
     onAgentToolResponse: (t) => {
       if (seenCalls.current.has(t.tool_call_id)) return
@@ -172,6 +185,7 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       if (closeWhenIdle.current !== null) window.clearTimeout(closeWhenIdle.current)
       closeWhenIdle.current = null
       setWaiting(false)
+      setLive(null)
       setMode('idle')
       seenCalls.current.clear()
       const queued = nextStart.current
@@ -212,10 +226,11 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
         ...(target === 'voice' ? { connectionType: 'webrtc' as const } : {}),
         dynamicVariables: {
           preferred_language: languageByCode(language).promptName,
+          channel: target,
           chat_history: historyFor(itemsRef.current),
           local_time: localTime(),
-          // Text chats: no opener, Sabi waits for the user. Voice: a short, varied hello.
-          greeting: target === 'voice' ? voiceGreeting(language, itemsRef.current.length > 0) : '',
+          // No opener in text or voice: the user always speaks first, Sabi just listens.
+          greeting: '',
           secret__session_token: sessionToken,
         },
       })
@@ -320,7 +335,13 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     [conversation, userId],
   )
 
-  const items = useMemo(() => [...persisted, ...notices], [persisted, notices])
+  const items = useMemo(() => {
+    const out = [...persisted, ...notices]
+    if (live && live.chat === chatId && live.text) {
+      out.push({ kind: 'text', id: 'live-reply', role: 'agent', text: live.text, via: 'text', streaming: true, createdAt: new Date() })
+    }
+    return out
+  }, [persisted, notices, live, chatId])
 
   return {
     chatId,

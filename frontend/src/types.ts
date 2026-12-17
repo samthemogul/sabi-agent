@@ -9,9 +9,10 @@ export interface Note {
   createdAt: string
 }
 
-/** Google Docs Sabi creates (Phase 3). */
+/** Google Docs / Sheets / Slides Sabi creates. */
 export interface SabiDoc {
   id: string
+  kind: 'doc' | 'sheet' | 'slides'
   title: string
   url: string
   summary?: string

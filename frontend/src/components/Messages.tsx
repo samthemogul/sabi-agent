@@ -1,12 +1,23 @@
 import { useEffect, useRef } from 'react'
 import type { ChatItem } from '../lib/useSabiChat'
+import { Markdown } from './Markdown'
 import { ToolCard } from './ToolCard'
 
 export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boolean }) {
   const end = useRef<HTMLDivElement>(null)
+  const last = items[items.length - 1]
+  const streamingLen = last?.kind === 'text' && last.streaming ? last.text.length : 0
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [items.length, waiting])
+  // Follow a streaming reply as it grows, but only if the user is already near the bottom.
+  useEffect(() => {
+    if (!streamingLen) return
+    const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 160
+    const scroller = end.current?.closest('[data-scroll]') as HTMLElement | null
+    const nearInner = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160 : nearBottom
+    if (nearInner) end.current?.scrollIntoView({ block: 'end' })
+  }, [streamingLen])
 
   return (
     <div className="space-y-3 py-6">
@@ -30,13 +41,14 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
           <div key={item.id} className={`flex items-end gap-2 ${mine ? 'justify-end' : ''}`}>
             {!mine && <Avatar />}
             <div
-              className={`max-w-[80%] whitespace-pre-wrap rounded-3xl px-4 py-2.5 leading-relaxed ${
+              className={`max-w-[85%] min-w-0 break-words rounded-3xl px-4 py-2.5 leading-relaxed ${mine ? 'whitespace-pre-wrap' : ''} ${
                 mine
                   ? 'rounded-br-lg bg-brand-600 text-white'
                   : 'rounded-bl-lg bg-white text-stone-900 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:text-stone-100 dark:ring-stone-800'
               }`}
             >
-              {item.text}
+              {mine ? item.text : <Markdown text={item.text} />}
+              {item.streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-stone-400 align-text-bottom" aria-hidden />}
               {item.via === 'voice' && (
                 <span className={`ml-2 align-middle text-[10px] ${mine ? 'text-white/70' : 'text-stone-400'}`} title="Spoken">
                   🎙

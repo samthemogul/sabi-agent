@@ -7,6 +7,11 @@ Routes
   PATCH /api/library/{col}/{id}       edit a Library item (reminder done, app status) [Firebase ID token]
   DELETE /api/library/{col}/{id}      delete a Library item (note, reminder, application) [Firebase ID token]
   DELETE /api/chats/{id}              delete a chat and all its messages          [Firebase ID token]
+  GET   /api/connectors               status of every connector (Google, email, SMS) [Firebase ID token]
+  GET   /api/integrations/google      connection status                           [Firebase ID token]
+  POST  /api/integrations/google/connect   → Google consent URL (state-signed)    [Firebase ID token]
+  GET   /api/integrations/google/callback  OAuth redirect target (state-verified)
+  DELETE /api/integrations/google     revoke + forget                             [Firebase ID token]
   GET   /tools                        tool catalogue (schemas)
   POST  /tools/{tool_name}            ElevenLabs server-tool webhooks             [X-Sabi-Secret + X-Sabi-Session]
   *     /mcp                          MCP streamable HTTP (same tools)             [X-Sabi-Secret + session as Bearer]
@@ -24,11 +29,12 @@ from typing import Any
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+import google_workspace as gw
 import tools
 from auth import AuthError, User, authenticate_tool_call, current_user, mint_session
 from config import settings
@@ -53,6 +59,7 @@ async def lifespan(_: FastAPI):
     async with mcp.session_manager.run():
         yield
     await tools._http.aclose()  # noqa: SLF001
+    await gw._http.aclose()  # noqa: SLF001
 
 
 app = FastAPI(title="Sabi API", version="2.0.0", lifespan=lifespan)
@@ -140,6 +147,72 @@ async def delete_chat(chat_id: str, user: User = Depends(current_user)) -> dict[
     return {"ok": True, "deleted_messages": deleted}
 
 
+# ---------------------------------------------------------------- Google Workspace
+
+
+class ConnectRequest(BaseModel):
+    calendar: bool = False
+    return_to: str = Field(default="/library", max_length=300)
+
+
+@app.get("/api/connectors")
+async def connectors(user: User = Depends(current_user)) -> dict[str, Any]:
+    """Everything Sabi can be connected to, and the state of each, for the Connectors page."""
+    sms_ready = (settings.sms_provider == "termii" and bool(settings.termii_api_key and settings.termii_sender_id)) or (
+        settings.sms_provider == "twilio" and bool(settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_from))
+    return {
+        "google": await gw.status(user.uid),
+        "email": {"available": bool(settings.resend_api_key or settings.smtp_host),
+                  "provider": "resend" if settings.resend_api_key else ("smtp" if settings.smtp_host else None)},
+        "sms": {"available": sms_ready, "provider": settings.sms_provider or None, "daily_limit": settings.sms_daily_limit},
+    }
+
+
+@app.get("/api/integrations/google")
+async def google_status(user: User = Depends(current_user)) -> dict[str, Any]:
+    return await gw.status(user.uid)
+
+
+@app.post("/api/integrations/google/connect")
+async def google_connect(body: ConnectRequest, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Returns Google's consent URL; the app navigates there. The signed `state` binds the
+    callback to this user, so a stolen or replayed callback can't attach Google to someone else."""
+    current = await gw.status(user.uid)
+    try:
+        return {"auth_url": gw.auth_url(user.uid, calendar=body.calendar or current["calendar"],
+                                        return_to=body.return_to, already=current["scopes"])}
+    except gw.GoogleError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/integrations/google/callback", include_in_schema=False)
+async def google_callback(state: str = "", code: str | None = None, error: str | None = None) -> RedirectResponse:
+    def back(path: str, outcome: str) -> RedirectResponse:
+        sep = "&" if "?" in path else "?"
+        return RedirectResponse(f"{settings.frontend_url}{path}{sep}google={outcome}", status_code=303)
+
+    try:
+        uid, return_to = gw.verify_state(state)
+    except gw.GoogleError:
+        return back("/library", "expired")
+    if error or not code:  # user pressed Cancel on Google's screen
+        return back(return_to, "cancelled")
+    try:
+        await gw.exchange_code(uid, code)
+    except gw.GoogleError as exc:
+        log.warning("google connect failed uid=%s: %s", uid[:6], exc)
+        return back(return_to, "error")
+    await UserStore(uid).log_activity({"tool": "connect_google", "source": "app", "inputSummary": "{}", "success": True})
+    return back(return_to, "connected")
+
+
+@app.delete("/api/integrations/google")
+async def google_disconnect(user: User = Depends(current_user)) -> dict[str, Any]:
+    await gw.disconnect(user.uid)
+    await UserStore(user.uid).log_activity({"tool": "disconnect_google", "source": "app", "inputSummary": "{}", "success": True})
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- agent tools (webhooks)
 
 
@@ -169,7 +242,10 @@ async def call_tool(
         result = await tools.run_tool(UserStore(sess.uid), tool_name, args, "webhook", {"chat_id": sess.chat_id})
         return {"ok": True, "result": result}
     except tools.ToolError as exc:
-        return {"ok": False, "error": str(exc)}
+        body: dict[str, Any] = {"ok": False, "error": str(exc)}
+        if exc.needs:  # lets the app show e.g. a "Connect Google" button on the card
+            body["needs"] = exc.needs
+        return body
 
 
 # ---------------------------------------------------------------- MCP

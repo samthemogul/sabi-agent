@@ -14,6 +14,15 @@ os.environ["TOOL_SECRET"] = "test-tool-secret"
 os.environ["SESSION_SIGNING_KEY"] = "test-signing-key-0123456789-abcdefghijklmnop"
 os.environ["RESEND_API_KEY"] = ""  # never send real mail from tests
 os.environ["SMTP_HOST"] = ""
+os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
+os.environ["GOOGLE_CLIENT_SECRET"] = "test-client-secret"
+os.environ["TOKEN_ENCRYPTION_KEY"] = "KagZMM068IT6WGKBfVULT3q8JTXiWzWg8AtZvkl-pc8="
+os.environ["PUBLIC_API_URL"] = "http://test"
+os.environ["FRONTEND_URL"] = "http://app.test"
+os.environ["SMS_PROVIDER"] = "termii"
+os.environ["TERMII_API_KEY"] = "test-termii-key"
+os.environ["TERMII_SENDER_ID"] = "Sabi"
+os.environ["SMS_DAILY_LIMIT"] = "3"
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

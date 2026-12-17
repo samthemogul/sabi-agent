@@ -26,6 +26,8 @@ import { db } from './firebase'
 export interface Chat {
   id: string
   title: string
+  /** 'auto' = from the first message, 'agent' = Sabi named it, 'user' = renamed by hand (never overwritten). */
+  titleSource: 'auto' | 'agent' | 'user'
   pinned: boolean
   folder: string | null
   archived: boolean
@@ -37,8 +39,8 @@ export interface Chat {
 }
 
 export type ChatItem =
-  | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice'; createdAt?: Date }
-  | { kind: 'tool'; id: string; callId: string; tool: string; ok: boolean; result?: Record<string, unknown>; error?: string; createdAt?: Date }
+  | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice'; streaming?: boolean; createdAt?: Date }
+  | { kind: 'tool'; id: string; callId: string; tool: string; ok: boolean; result?: Record<string, unknown>; error?: string; needs?: string; createdAt?: Date }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; createdAt?: Date }
 
 export type NewChatItem = DistributiveOmit<ChatItem, 'id' | 'createdAt'>
@@ -56,6 +58,7 @@ function toChat(id: string, d: DocumentData): Chat {
   return {
     id,
     title: d.title || 'New chat',
+    titleSource: d.titleSource ?? 'auto',
     pinned: !!d.pinned,
     folder: d.folder ?? null,
     archived: !!d.archived,
@@ -71,7 +74,7 @@ function toItem(id: string, d: DocumentData): ChatItem | null {
   const createdAt = toDate(d.createdAt)
   if (d.kind === 'text') return { kind: 'text', id, role: d.role, text: d.text, via: d.via ?? 'text', createdAt }
   if (d.kind === 'tool')
-    return { kind: 'tool', id, callId: d.callId, tool: d.tool, ok: !!d.ok, result: d.result ?? undefined, error: d.error ?? undefined, createdAt }
+    return { kind: 'tool', id, callId: d.callId, tool: d.tool, ok: !!d.ok, result: d.result ?? undefined, error: d.error ?? undefined, needs: d.needs ?? undefined, createdAt }
   if (d.kind === 'notice') return { kind: 'notice', id, text: d.text, tone: d.tone ?? 'info', createdAt }
   return null
 }
@@ -119,7 +122,12 @@ export function titleFrom(text: string): string {
 }
 
 function previewOf(item: NewChatItem): string {
-  if (item.kind === 'text') return item.text
+  if (item.kind === 'text')
+    return item.text
+      .replace(/^\s*(#{1,6}|[-*+]|\d+\.|>|\|)\s*/gm, '') // headings, list markers, quotes, table pipes
+      .replace(/[*_`|]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
   if (item.kind === 'tool') return item.ok ? `✓ ${item.tool.replace(/_/g, ' ')}` : `✗ ${item.tool.replace(/_/g, ' ')} failed`
   return item.text
 }
@@ -140,6 +148,7 @@ export async function appendMessage(uid: string, chatId: string, item: NewChatIt
   if (!chat) {
     batch.set(chatRef(uid, chatId), {
       title: item.kind === 'text' && item.role === 'user' ? titleFrom(item.text) : 'New chat',
+      titleSource: 'auto',
       pinned: false,
       folder: null,
       archived: false,
@@ -156,14 +165,21 @@ export async function appendMessage(uid: string, chatId: string, item: NewChatIt
     const patch: Record<string, unknown> = { updatedAt: now, lastMessagePreview: preview, messageCount: increment(1) }
     if (searchable) patch.searchText = (chat.searchText + ' ' + searchable.toLowerCase()).slice(-7900)
     // A chat that started with the agent/tool gets its title from the first thing the user says.
-    if (chat.title === 'New chat' && item.kind === 'text' && item.role === 'user') patch.title = titleFrom(item.text)
+    if (chat.title === 'New chat' && chat.titleSource !== 'user' && item.kind === 'text' && item.role === 'user') patch.title = titleFrom(item.text)
     batch.update(chatRef(uid, chatId), patch)
   }
   await batch.commit()
 }
 
 export const renameChat = (uid: string, chatId: string, title: string) =>
-  updateDoc(chatRef(uid, chatId), { title: title.trim().slice(0, 120) || 'New chat' })
+  updateDoc(chatRef(uid, chatId), { title: title.trim().slice(0, 120) || 'New chat', titleSource: 'user' })
+
+/** Sabi's own title for the chat. Never overrides a name the user chose. */
+export async function setAgentTitle(uid: string, chatId: string, title: string, current: Chat | undefined) {
+  const clean = title.replace(/["“”]/g, '').replace(/[.!?]+$/, '').trim().slice(0, 80)
+  if (!clean || current?.titleSource === 'user') return
+  await setDoc(chatRef(uid, chatId), { title: clean, titleSource: 'agent', updatedAt: Timestamp.now() }, { merge: true })
+}
 export const setPinned = (uid: string, chatId: string, pinned: boolean) => updateDoc(chatRef(uid, chatId), { pinned })
 export const setArchived = (uid: string, chatId: string, archived: boolean) =>
   updateDoc(chatRef(uid, chatId), { archived, ...(archived ? { pinned: false } : {}) })

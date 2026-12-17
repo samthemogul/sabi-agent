@@ -26,8 +26,7 @@ from store import UserStore, to_json
 _http = httpx.AsyncClient(timeout=15)
 
 
-class ToolError(Exception):
-    """A failure we want to report back to the agent verbatim."""
+from errors import ToolError  # noqa: E402  (re-exported: tools.ToolError)
 
 
 # --------------------------------------------------------------------------
@@ -142,6 +141,91 @@ async def send_email(s: UserStore, a: SendEmailInput, ctx: dict[str, Any]) -> di
     return {"sent": True, "to": a.to, "subject": a.subject, "message_id": message_id, "provider": provider}
 
 
+# ---------------------------------------------------------------- SMS
+
+
+class SendSmsInput(BaseModel):
+    to: str = Field(max_length=20, description="Phone number, e.g. 0803 123 4567 or +2348031234567")
+    message: str = Field(min_length=1, max_length=612, description="Text to send (≤ 4 SMS segments)")
+
+    @field_validator("to")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        return normalize_phone(v)
+
+
+def normalize_phone(raw: str, default_cc: str = "234") -> str:
+    """To E.164. Nigerian local numbers (0803…, 11 digits) become +234803…."""
+    digits = "".join(ch for ch in raw if ch.isdigit() or ch == "+")
+    if digits.startswith("+"):
+        num = "+" + digits[1:].replace("+", "")
+    elif digits.startswith("00"):
+        num = "+" + digits[2:]
+    elif digits.startswith("0") and len(digits) == 11:
+        num = f"+{default_cc}{digits[1:]}"
+    elif digits.startswith(default_cc) and len(digits) == 13:
+        num = "+" + digits
+    else:
+        num = "+" + digits
+    if not (9 <= len(num) <= 16) or not num[1:].isdigit():
+        raise ValueError(f"'{raw}' is not a valid phone number")
+    return num
+
+
+async def _sms_sent_today(s: UserStore) -> int:
+    from datetime import datetime, timedelta, timezone
+
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    agg = s.col("sms").where(filter=FieldFilter("createdAt", ">=", since)).count()
+    result = await agg.get()
+    return int(result[0][0].value)
+
+
+async def _send_via_termii(a: SendSmsInput) -> str:
+    resp = await _http.post(f"{settings.termii_base_url}/api/sms/send", json={
+        "api_key": settings.termii_api_key,
+        "to": a.to.lstrip("+"),
+        "from": settings.termii_sender_id,
+        "sms": a.message,
+        "type": "plain",
+        "channel": settings.termii_channel,
+    })
+    data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+    if resp.status_code >= 400 or not data.get("message_id"):
+        raise ToolError(f"The SMS provider rejected the message ({resp.status_code}): {str(data.get('message') or resp.text)[:160]}")
+    return str(data["message_id"])
+
+
+async def _send_via_twilio(a: SendSmsInput) -> str:
+    resp = await _http.post(
+        f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json",
+        auth=(settings.twilio_account_sid, settings.twilio_auth_token),
+        data={"To": a.to, "From": settings.twilio_from, "Body": a.message},
+    )
+    if resp.status_code >= 400:
+        raise ToolError(f"The SMS provider rejected the message ({resp.status_code}): {resp.json().get('message', '')[:160]}")
+    return resp.json()["sid"]
+
+
+async def send_sms(s: UserStore, a: SendSmsInput, ctx: dict[str, Any]) -> dict[str, Any]:
+    provider = settings.sms_provider
+    if provider == "termii" and settings.termii_api_key and settings.termii_sender_id:
+        send = _send_via_termii
+    elif provider == "twilio" and settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_from:
+        send = _send_via_twilio
+    else:
+        raise ToolError("Text messages are not set up on the server yet (SMS_PROVIDER).")
+    if await _sms_sent_today(s) >= settings.sms_daily_limit:
+        raise ToolError(f"You've reached today's limit of {settings.sms_daily_limit} text messages. Try again tomorrow.")
+    message_id = await send(a)
+    await s.add("sms", {"to": a.to, "message": a.message, "provider": provider, "providerMessageId": message_id,
+                        "chatId": ctx.get("chat_id")})
+    segments = 1 if len(a.message) <= 160 else -(-len(a.message) // 153)
+    return {"sent": True, "to": a.to, "message": a.message, "segments": segments, "provider": provider}
+
+
 async def get_activity_log(s: UserStore, a: ListInput, ctx: dict[str, Any]) -> dict[str, Any]:
     rows, _ = await s.list("activity", limit=a.limit)
     return {"activity": [{k: to_json(r.get(k)) for k in ("tool", "success", "error", "createdAt")} for r in rows]}
@@ -157,10 +241,17 @@ TOOLS: dict[str, tuple[type[BaseModel], ToolFn, str]] = {
                           "Start tracking a job application (default status 'Applied')."),
     "update_application_status": (UpdateApplicationInput, update_application_status,
                                   "Update the status of a tracked job application by company name."),
+    "send_sms": (SendSmsInput, send_sms,
+                 "Send a text message (SMS). Only call after the user has confirmed the number and the message."),
     "send_email": (SendEmailInput, send_email,
                    "Send an email. Only call after the user has confirmed recipient, subject and body."),
     "get_activity_log": (ListInput, get_activity_log, "Recent tool calls with timestamps."),
 }
+
+# Google Workspace tools (Docs/Sheets/Slides/Calendar) and the end-of-day digest.
+from workspace_tools import WORKSPACE_TOOLS  # noqa: E402
+
+TOOLS.update(WORKSPACE_TOOLS)
 
 # List-style results are large and only useful live; store just their size in the activity log.
 _SUMMARISE_IN_LOG = {"list_notes", "get_activity_log"}
@@ -198,9 +289,10 @@ async def run_tool(store: UserStore, name: str, raw_args: dict[str, Any] | None,
         result = await fn(store, model.model_validate(raw_args), ctx)
     except Exception as exc:  # noqa: BLE001 - every failure must be logged and surfaced
         msg = _friendly_error(exc)
-        await store.log_activity({**entry, "success": False, "error": msg,
+        needs = getattr(exc, "needs", None)
+        await store.log_activity({**entry, "success": False, "error": msg, "needs": needs,
                                   "durationMs": round((time.perf_counter() - started) * 1000, 2)})
-        raise ToolError(msg) from exc
+        raise ToolError(msg, needs=needs) from exc
 
     result = to_json(result)
     stored = {"count": result.get("count")} if name in _SUMMARISE_IN_LOG else result

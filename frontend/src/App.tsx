@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Composer } from './components/Composer'
+import { Connectors } from './components/Connectors'
 import { Library } from './components/Library'
 import { EmptyState } from './components/EmptyState'
 import { LanguagePicker } from './components/LanguagePicker'
@@ -31,13 +32,15 @@ function chatIdFromPath(): string | null {
   const m = window.location.pathname.match(/^\/c\/([A-Za-z0-9_-]{1,128})$/)
   return m ? m[1] : null
 }
-const isLibraryPath = () => window.location.pathname === '/library'
+type Page = 'chat' | 'library' | 'connectors'
+const pageFromPath = (): Page =>
+  window.location.pathname === '/library' ? 'library' : window.location.pathname === '/connectors' ? 'connectors' : 'chat'
 
 function ChatApp({ userId }: { userId: string }) {
   const { chats: allChats, loaded: chatsLoaded } = useChats(userId)
   const [activeId, setActiveId] = useState(() => chatIdFromPath() ?? newChatId())
   const [sidebar, setSidebar] = useState(false)
-  const [view, setView] = useState<'chat' | 'library'>(() => (isLibraryPath() ? 'library' : 'chat'))
+  const [view, setView] = useState<Page>(pageFromPath)
   const [pendingDelete, setPendingDelete] = useState<{ chat: Chat; timer: number } | null>(null)
 
   // A chat being deleted disappears immediately; the server delete runs after the undo window.
@@ -53,8 +56,9 @@ function ChatApp({ userId }: { userId: string }) {
 
   useEffect(() => {
     const onPop = () => {
-      setView(isLibraryPath() ? 'library' : 'chat')
-      if (!isLibraryPath()) setActiveId(chatIdFromPath() ?? newChatId())
+      const p = pageFromPath()
+      setView(p)
+      if (p === 'chat') setActiveId(chatIdFromPath() ?? newChatId())
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -65,9 +69,9 @@ function ChatApp({ userId }: { userId: string }) {
     if (view === 'chat' && activeChat && window.location.pathname === '/') window.history.replaceState({ id: activeId }, '', `/c/${activeId}`)
   }, [activeChat, activeId, view])
 
-  const openLibrary = useCallback(() => {
-    setView('library')
-    if (!isLibraryPath()) window.history.pushState({ library: true }, '', '/library')
+  const openPage = useCallback((p: 'library' | 'connectors') => {
+    setView(p)
+    if (window.location.pathname !== `/${p}`) window.history.pushState({ page: p }, '', `/${p}`)
   }, [])
 
   const newChat = useCallback(() => navigate(newChatId(), true), [navigate])
@@ -105,6 +109,26 @@ function ChatApp({ userId }: { userId: string }) {
     return () => window.removeEventListener('pagehide', flush)
   }, [pendingDelete])
 
+  // Back from Google's consent screen (?google=connected|cancelled|error|expired): say so, then clean the URL.
+  const [flash, setFlash] = useState<string | null>(() => {
+    const g = new URLSearchParams(window.location.search).get('google')
+    const msg: Record<string, string> = {
+      connected: 'Google connected. Sabi can now create Docs, Sheets and Slides for you.',
+      cancelled: 'Google connection cancelled.',
+      error: 'Couldn’t connect Google. Please try again.',
+      expired: 'That Google link expired. Please try connecting again.',
+    }
+    return g ? (msg[g] ?? null) : null
+  })
+  useEffect(() => {
+    if (!flash) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('google')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search)
+    const t = window.setTimeout(() => setFlash(null), 5000)
+    return () => window.clearTimeout(t)
+  }, [flash])
+
   const chat = useSabiChat(userId, activeId, activeChat)
   const empty = chat.loaded && chat.items.length === 0
   const lang = languageByCode(chat.language)
@@ -120,8 +144,8 @@ function ChatApp({ userId }: { userId: string }) {
         onSelect={(id) => navigate(id)}
         onNew={newChat}
         onDelete={deleteChat}
-        libraryActive={view === 'library'}
-        onLibrary={openLibrary}
+        page={view}
+        onPage={openPage}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -131,7 +155,9 @@ function ChatApp({ userId }: { userId: string }) {
               <path d="M4 6h16M4 12h16M4 18h16" />
             </IconButton>
             <div className="min-w-0 leading-tight">
-              <p className={`truncate font-semibold tracking-tight ${view === 'library' ? 'lg:hidden' : ''}`}>{view === 'library' ? 'Library' : (activeChat?.title ?? 'New chat')}</p>
+              <p className={`truncate font-semibold tracking-tight ${view !== 'chat' ? 'lg:hidden' : ''}`}>
+                {view === 'library' ? 'Library' : view === 'connectors' ? 'Connectors' : (activeChat?.title ?? 'New chat')}
+              </p>
               {view === 'chat' && activeChat?.folder && <p className="truncate text-[11px] text-stone-500">📁 {activeChat.folder}</p>}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
@@ -142,12 +168,16 @@ function ChatApp({ userId }: { userId: string }) {
         </header>
 
         {view === 'library' ? (
-          <main className="flex-1 overflow-y-auto">
+          <main data-scroll className="flex-1 overflow-y-auto">
             <Library uid={userId} onOpenChat={(id) => navigate(id)} />
+          </main>
+        ) : view === 'connectors' ? (
+          <main data-scroll className="flex-1 overflow-y-auto">
+            <Connectors />
           </main>
         ) : (
         <>
-        <main className="flex-1 overflow-y-auto">
+        <main data-scroll className="flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4">
             {!chat.loaded || !chatsLoaded ? null : empty ? <EmptyState onPick={chat.send} /> : <Messages items={chat.items} waiting={chat.waiting} />}
           </div>
@@ -168,6 +198,12 @@ function ChatApp({ userId }: { userId: string }) {
         </>
         )}
       </div>
+
+      {flash && (
+        <div role="status" className="fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-full bg-stone-900 px-5 py-2.5 text-sm text-white shadow-xl dark:bg-stone-100 dark:text-stone-900">
+          {flash}
+        </div>
+      )}
 
       {pendingDelete && (
         <div role="status" className="fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-full bg-stone-900 py-2.5 pl-5 pr-2 text-sm text-white shadow-xl dark:bg-stone-100 dark:text-stone-900">

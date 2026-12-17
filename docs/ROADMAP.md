@@ -73,6 +73,7 @@ _Last updated: 16 Dec 2026 (Phases 1, 2, 2.5 done locally; Phase 3 scope set)_
 | Agent ↔ user identity | Signed short-lived **session token** passed as an ElevenLabs `secret__session_token` dynamic variable and bound to a **tool request header** | `secret__` variables never reach the LLM, and the client can't impersonate another user because the backend checks the signature. See §5.3. |
 | Purchases | Sabi **finds and compares products and links out**. It never buys. | Handling payment credentials is a different product with a different risk profile. |
 | Video | **Camera snapshots** sent into the conversation (`uploadFile` + `sendMultimodalMessage`), not a continuous video stream | ElevenLabs agents don't take a live video stream, as far as we can find. Snapshot-on-turn should feel close to live. Prototype it before claiming "real-time". |
+| Agent model | **`gpt-5.4-mini`** (ElevenLabs-hosted; `ELEVENLABS_LLM`, `create_agent.py --llm`) | Benchmarked live on 17 Dec with the same scripted turns. Gemini 3.5 flash and flash-lite **sent an SMS without asking for confirmation**, and flash-lite also went silent after a failed tool. gpt-5.4-mini confirmed 2/2 and spoke after the failure 2/2 at ~2 s, and supports images (needed for Phase 5). deepseek-v41-flash was equally safe and faster (~1.2 s) but has no image input. Revisit in Phase 7 (e.g. a per-mode model). |
 | Load testing | `loadtest/loadgen.py` (httpx/asyncio); `loadtest/locustfile.py` kept for Locust | Locust couldn't be installed while pypi.org was unreachable. Both tools use the same traffic mix. |
 
 ---
@@ -214,7 +215,7 @@ will *research* products and display them, with images and a button to the store
   - `DELETE /api/library/...`.
   - Both are logged to the activity log. **27 tests passing.**
 
-### Phase 3: Google Workspace + end-of-day digest
+### Phase 3: Google Workspace + end-of-day digest + SMS 🟡 (built and tested with mocks; needs the user's Google OAuth client for a live run)
 Product decisions (user, 16 Dec):
 - **No sales ledger.** The end-of-day report is a **daily digest** of what mattered that day.
 - Sabi **creates Google Docs, Sheets and Slides on request and writes the content itself.**
@@ -232,6 +233,24 @@ Product decisions (user, 16 Dec):
   Google verification. Request it **incrementally**, only when the user first asks for a calendar
   event.
 
+- Built (17 Dec):
+  - Backend:
+    - `google_workspace.py`: OAuth with a signed state, incremental scopes, a Fernet-encrypted
+      refresh token, revoke, and Drive multipart upload with conversion.
+    - `builders.py`: Markdown→HTML, CSV with a formula-injection guard, PPTX via python-pptx.
+    - `workspace_tools.py`: create_doc, create_sheet, create_slides, create_calendar_event,
+      end_of_day_report.
+    - `send_sms` (Termii/Twilio): Nigerian number normalisation, 24 h per-user cap.
+    - `/api/connectors`.
+  - Frontend:
+    - A **Connectors page** in the sidebar (Google Workspace, Google Calendar, Email, SMS; "coming
+      soon" for Web research and WhatsApp, with the real WhatsApp logo).
+    - File, calendar, SMS and digest cards in the chat.
+    - A "Connect Google" button on any card that needs it.
+    - Docs, Sheets and Slides listed in the Library.
+  - **45 backend tests passing.** Live agent run verified: reminder, digest, and an honest "connect
+    Google first".
+  - Agent LLM chosen by benchmark: see "Agent model" in §2.
 - [ ] Google connect flow, run on the backend:
   - OAuth 2.0 web flow with `state` bound to the uid (signed), `access_type=offline`, and
     incremental scopes.
@@ -274,37 +293,74 @@ Product decisions (user, 16 Dec):
   - "Make 5 slides about my shop for a pitch" opens as Google Slides.
   - "Wetin happen today?" gives a correct spoken digest, and "write am as doc" saves it.
 
-### Phase 4: Web search, shopping, rich UI
-- [ ] Search provider (needs a key; see §6):
-  - Web: Tavily or Brave Search API.
-  - Products: SerpAPI Google Shopping with `gl=ng` / `location=Nigeria`, which covers Jumia,
-    Konga, Jiji, Slot and others with prices and images.
-  - Don't scrape store sites (ToS).
-- [ ] Tools:
-  - [ ] `search_web(query)` → top results with title, snippet, URL and source. The agent must cite
-        sources.
-  - [ ] `search_products(query, max_price_ngn?, store?)` → normalised products: title, price (₦),
-        store, image, rating, URL, delivery note.
-  - [ ] Optionally `compare_products(ids)`.
-- [ ] Cache search results (Firestore TTL docs or in-memory LRU, 15 min) to save cost and time.
+### Phase 4: Research agent: plans, searches the web, finds products
+Product decision (user, 17 Dec): web search isn't a single lookup. Sabi should **think and plan,
+break a request into subtasks, search the web autonomously, read what it finds, and use those
+findings to continue** until the task is done. Shopping is one use: real listings with images,
+prices and a button to the store. Sabi never buys.
+
+**Architecture: two brains.**
+- **Voice/chat agent (ElevenLabs).** Fast turn-taking. It shouldn't run 30–120 s research loops
+  mid-conversation.
+- **Research agent (Claude, on the backend).**
+  - The voice agent calls a `research(task)` webhook tool. The backend creates
+    `users/{uid}/research/{jobId}` and returns at once ("I dey on am, you go see as I dey find
+    things").
+  - The job runs an agent loop with a plan, subtasks, `web_search` / `web_fetch` server tools, a
+    custom `search_products` tool, and adaptive thinking.
+  - Each step streams to the job doc: plan, current subtask, sources read, findings, products.
+    The chat shows a live **research card**, ChatGPT-deep-research style.
+  - When it finishes, the app pushes a short summary into the live conversation with
+    `sendContextualUpdate`, so Sabi can talk about the results. The results also land in the chat
+    and the Library.
+- Claude API details (from the claude-api reference, 17 Dec):
+  - Model: `claude-opus-5-5` (default; $4/$20 per MTok), adaptive thinking (`thinking: {type:
+    "adaptive"}`).
+  - Effort: `medium` for routine research, `high` for multi-step comparisons. Measure both.
+  - Server tools: `web_search_20260209` and `web_fetch_20260209`, which have built-in dynamic
+    filtering. **Don't** also declare `code_execution`.
+  - Server-tool errors come back as result blocks (HTTP 200), not exceptions.
+  - Handle `pause_turn`.
+  - `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) so a refusal falls back
+    instead of failing.
+  - Streaming with `.get_final_message()`.
+  - Hosting the loop: Managed Agents is the default recommendation for agents (Anthropic hosts the
+    loop and sandbox; beta; bills session runtime). Alternative: the Messages API tool runner on
+    our own backend. **Decide at build time.** The tool runner keeps everything on Render and
+    simpler to stream into Firestore.
+- Guardrails:
+  - per-job step and token budget (`task_budget` beta, or `max_uses` on the search tools)
+  - wall-clock limit of 3 min
+  - per-user daily research cap
+  - cancel button on the card
+  - every claim in the summary must cite a source URL
+- [ ] `ANTHROPIC_API_KEY` (user provides; see §6). The same key powers **chat titles** (below).
+- [ ] Shopping data: `search_products(query, max_price_ngn?)` returns normalised listings: title, ₦
+      price, store, image, rating, URL.
+  - Source: SerpAPI Google Shopping (`gl=ng`), or Claude-driven `web_search` + `web_fetch` over
+    Jumia, Konga, Jiji and Slot pages, extracting `og:image`/price.
+  - Start with web_search/fetch (no extra key); add SerpAPI if quality or coverage needs it.
 - [ ] UI:
-  - [ ] Product **carousel** cards: image, price, store badge, rating, "View on Jumia" button.
-  - [ ] Web results as compact source chips with favicons.
-  - [ ] Markdown rendering for agent text (lists, bold, links).
-- [ ] **Multiple-choice replies**: an ElevenLabs **client tool** `show_options(question, options[],
-      multi_select?)`.
-  - The browser renders tappable chips. Tapping one sends the choice as a user message.
-  - In voice mode the user can also just say the choice.
-  - Uses: picking a product, confirming an order ("Yes, place am" / "Change am"), choosing a time
-    slot.
-- [ ] Purchase flow: Sabi searches, the user picks (chips or a carousel tap), Sabi confirms, then
-      shows the store link. Optionally `save_note`/`create_order` to track it. Sabi **does not
-      pay**.
-- [ ] **Done when**: "I wan buy rechargeable fan under 40k" shows 3–6 real Nigerian listings as
-      cards with a choice chip row, and picking one shows a clear link out.
-- [ ] This is now Sabi's **only** buying path. Update the prompt's "coming soon" line when it ships.
-- [ ] Test `show_options` tool-calling reliability first. The default LLM ignored an optional
-      client tool in Phase 2.
+  - Live research card (plan checklist → ticking subtasks → sources with favicons → final summary
+    with citations).
+  - Product **carousel** (image, price, store badge, "Buy on Jumia ↗").
+  - Markdown rendering for agent text.
+  - **Choice chips** for picking options: returned by the research job (no reliance on the voice
+    LLM calling a client tool, which proved unreliable on 17 Dec).
+- [ ] Prompt: replace "product search is coming soon" with "use `research` for anything that needs
+      the web or comparing products".
+- [ ] **Done when**:
+  - "I wan buy rechargeable fan under 40k" shows a plan, searches, and gives 3–6 real Nigerian
+    listings as cards with images and store links.
+  - "Find me 3 scholarships for Nigerian engineering students closing in January and draft an
+    email to apply for the best one" plans, researches, then calls `create_doc`/`send_email`
+    after confirmation.
+- [ ] **Chat titles** (moved here, 17 Dec): after the first exchange the backend generates a 2–6
+      word title in the user's language with a single small Claude call. Default
+      `claude-opus-5-5` at `low` effort; `claude-haiku-5-5` is the much cheaper option if the user
+      prefers. It writes `titleSource: "agent"` and never overrides a user rename.
+  - Why not the voice agent: the title client tool made the live agent go **silent** whenever it
+    was the turn's only output (tested 17 Dec), so it was removed.
 
 ### Phase 5: Camera ("show Sabi")
 - [ ] Camera button. `getUserMedia({video})` shows a preview tile in the voice bar, with front/back

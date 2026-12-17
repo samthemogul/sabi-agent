@@ -18,8 +18,9 @@ service cloud.firestore {
 
       match /chats/{chatId} {
         function validChat(d) {
-          return d.keys().hasOnly(['title', 'pinned', 'folder', 'archived', 'language', 'createdAt',
+          return d.keys().hasOnly(['title', 'titleSource', 'pinned', 'folder', 'archived', 'language', 'createdAt',
                                    'updatedAt', 'lastMessagePreview', 'searchText', 'messageCount'])
+            && (!('titleSource' in d) || d.titleSource in ['auto', 'agent', 'user'])
             && d.title is string && d.title.size() <= 120
             && (!('folder' in d) || d.folder == null || (d.folder is string && d.folder.size() <= 40))
             && (!('pinned' in d) || d.pinned is bool)
@@ -35,7 +36,7 @@ service cloud.firestore {
           allow read: if isOwner(uid);
           allow create: if isOwner(uid)
             && request.resource.data.keys().hasOnly(
-                 ['kind', 'role', 'text', 'via', 'tool', 'callId', 'ok', 'result', 'error', 'tone', 'createdAt'])
+                 ['kind', 'role', 'text', 'via', 'tool', 'callId', 'ok', 'result', 'error', 'needs', 'tone', 'createdAt'])
             && request.resource.data.kind in ['text', 'tool', 'notice', 'options', 'products']
             && (!('text' in request.resource.data) || (request.resource.data.text is string
                 && request.resource.data.text.size() <= 20000))
@@ -47,7 +48,7 @@ service cloud.firestore {
 
       match /{collection}/{docId} {
         allow read: if isOwner(uid)
-          && collection in ['notes', 'applications', 'docs', 'emails', 'sales', 'reports', 'activity'];
+          && collection in ['notes', 'applications', 'docs', 'emails', 'sms', 'reports', 'activity'];
         allow write: if false;
       }
     }

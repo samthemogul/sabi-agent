@@ -10,11 +10,12 @@ interface Props {
   onSelect: (id: string) => void
   onNew: () => void
   onDelete: (chat: Chat) => void
-  libraryActive: boolean
-  onLibrary: () => void
+  page: 'chat' | 'library' | 'connectors'
+  onPage: (p: 'library' | 'connectors') => void
 }
 
-export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, onDelete, libraryActive, onLibrary }: Props) {
+export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, onDelete, page, onPage }: Props) {
+  const libraryActive = page !== 'chat'
   const [q, setQ] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const folders = useMemo(() => [...new Set(chats.map((c) => c.folder).filter(Boolean) as string[])].sort(), [chats])
@@ -63,20 +64,28 @@ export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, 
           </label>
         </div>
 
-        <div className="px-2 pb-1">
-          <button
-            onClick={() => {
-              onLibrary()
-              onClose()
-            }}
-            aria-current={libraryActive ? 'page' : undefined}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              libraryActive ? 'bg-white shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
-            }`}
-          >
-            <Icon d="M4 19.5V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-1.5zM9 3h4v18H9zM14.5 3.6l3.9-1 4 15.5-3.9 1z" className="size-4" />
-            Library
-          </button>
+        <div className="space-y-0.5 px-2 pb-1">
+          {(
+            [
+              ['library', 'Library', 'M4 19.5V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-1.5zM9 3h4v18H9zM14.5 3.6l3.9-1 4 15.5-3.9 1z'],
+              ['connectors', 'Connectors', 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7zM12 16v5'],
+            ] as const
+          ).map(([key, label, d]) => (
+            <button
+              key={key}
+              onClick={() => {
+                onPage(key)
+                onClose()
+              }}
+              aria-current={page === key ? 'page' : undefined}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                page === key ? 'bg-white shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
+              }`}
+            >
+              <Icon d={d} className="size-4" />
+              {label}
+            </button>
+          ))}
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">

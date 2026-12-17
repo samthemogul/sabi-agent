@@ -64,3 +64,35 @@ async def send_email(to: str, subject: str, body: str) -> dict[str, Any]:
 @mcp.tool(description="Recent tool calls with timestamps and success/failure.")
 async def get_activity_log(limit: int = 10) -> dict[str, Any]:
     return await _call("get_activity_log", limit=limit)
+
+
+@mcp.tool(description="Create a Google Doc with content you write in Markdown.")
+async def create_doc(title: str, content_markdown: str) -> dict[str, Any]:
+    return await _call("create_doc", title=title, content_markdown=content_markdown)
+
+
+@mcp.tool(description="Create a Google Sheet from columns and rows.")
+async def create_sheet(title: str, columns: list[str], rows: list[list[Any]]) -> dict[str, Any]:
+    return await _call("create_sheet", title=title, columns=columns, rows=rows)
+
+
+@mcp.tool(description="Create a Google Slides deck. slides: [{title, bullets[], notes?}]")
+async def create_slides(title: str, slides: list[dict[str, Any]], subtitle: str | None = None) -> dict[str, Any]:
+    return await _call("create_slides", title=title, slides=slides, subtitle=subtitle)
+
+
+@mcp.tool(description="Add an event to the user's Google Calendar (ISO 8601 start/end).")
+async def create_calendar_event(title: str, start: str, end: str | None = None, description: str | None = None,
+                                reminder_minutes: int | None = 30) -> dict[str, Any]:
+    return await _call("create_calendar_event", title=title, start=start, end=end, description=description,
+                       reminder_minutes=reminder_minutes)
+
+
+@mcp.tool(description="Summarise the user's day (reminders, notes, applications, emails, files).")
+async def end_of_day_report(date: str | None = None, save_as_doc: bool = False, email_to: str | None = None) -> dict[str, Any]:
+    return await _call("end_of_day_report", date=date, save_as_doc=save_as_doc, email_to=email_to)
+
+
+@mcp.tool(description="Send a text message (SMS). Only after the user confirms number and message.")
+async def send_sms(to: str, message: str) -> dict[str, Any]:
+    return await _call("send_sms", to=to, message=message)

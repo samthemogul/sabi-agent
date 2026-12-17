@@ -116,15 +116,15 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
       <div className="mt-5">
         {tab === 'docs' &&
           (plainNotes.length + docRows.length === 0 ? (
-            <Empty icon="📝" title={q ? 'Nothing matches your search' : 'No notes yet'}>
-              {!q && <>Tell Sabi “write am down…” and it lands here. Google Docs Sabi creates for you will show here too.</>}
+            <Empty icon="📝" title={q ? 'Nothing matches your search' : 'No docs or notes yet'}>
+              {!q && <>Tell Sabi “write am down…”, or ask it to make a doc, sheet or slides. Everything lands here.</>}
             </Empty>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {docRows.map((d) => (
                 <Card key={d.id} fresh={isRecent(d.createdAt)}>
                   <div className="flex items-start gap-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-sky-100 text-lg dark:bg-sky-900/40">📄</span>
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-lg text-lg ${KIND[d.kind ?? 'doc'].tint}`}>{KIND[d.kind ?? 'doc'].icon}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{d.title}</p>
                       {d.summary && <p className="mt-1 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">{d.summary}</p>}
@@ -132,7 +132,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
                   </div>
                   <Footer createdAt={d.createdAt} chatId={d.chatId} onOpenChat={onOpenChat}>
                     <a href={d.url} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
-                      Open in Google Docs ↗
+                      Open in {KIND[d.kind ?? 'doc'].app} ↗
                     </a>
                   </Footer>
                 </Card>
@@ -218,6 +218,12 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
     </div>
   )
 }
+
+const KIND = {
+  doc: { icon: '📄', app: 'Google Docs', tint: 'bg-sky-100 dark:bg-sky-900/40' },
+  sheet: { icon: '📊', app: 'Google Sheets', tint: 'bg-emerald-100 dark:bg-emerald-900/40' },
+  slides: { icon: '📽️', app: 'Google Slides', tint: 'bg-amber-100 dark:bg-amber-900/40' },
+} as const
 
 function ReminderList({ title, items, muted, onToggle, onDelete, onOpenChat }: {
   title: string

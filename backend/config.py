@@ -35,6 +35,27 @@ class Settings:
     email_from: str = os.getenv("EMAIL_FROM", "Sabi <onboarding@resend.dev>")
     smtp_host: str = os.getenv("SMTP_HOST", "")
 
+    # SMS: "termii" (Nigeria-first, DND route) or "twilio". Empty = SMS disabled.
+    sms_provider: str = os.getenv("SMS_PROVIDER", "").lower()
+    termii_api_key: str = os.getenv("TERMII_API_KEY", "")
+    termii_base_url: str = os.getenv("TERMII_BASE_URL", "https://v3.api.termii.com").rstrip("/")
+    termii_sender_id: str = os.getenv("TERMII_SENDER_ID", "")  # NCC-registered via Termii
+    termii_channel: str = os.getenv("TERMII_CHANNEL", "dnd")  # "dnd" also reaches DND-listed numbers
+    twilio_account_sid: str = os.getenv("TWILIO_ACCOUNT_SID", "")
+    twilio_auth_token: str = os.getenv("TWILIO_AUTH_TOKEN", "")
+    twilio_from: str = os.getenv("TWILIO_FROM", "")
+    sms_daily_limit: int = int(os.getenv("SMS_DAILY_LIMIT", "20"))  # per user: SMS costs real money
+
+    # Google Workspace (Phase 3). OAuth "Web application" client from Google Cloud console.
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    # Fernet key for refresh tokens at rest. Generate:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    token_encryption_key: str = os.getenv("TOKEN_ENCRYPTION_KEY", "")
+    # Where Google redirects back to (this API) and where we then send the user (the web app).
+    public_api_url: str = os.getenv("PUBLIC_API_URL", "http://localhost:8000").rstrip("/")
+    frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
     # Query bounds: no endpoint ever returns an unbounded list.
     default_page_size: int = 25
     max_page_size: int = 100
@@ -51,6 +72,16 @@ class Settings:
                 raise RuntimeError("SESSION_SIGNING_KEY must be set in production")
         if len(self.session_signing_key) < 32:
             raise RuntimeError("SESSION_SIGNING_KEY must be at least 32 characters")
+        if not self.token_encryption_key:
+            if self.using_emulators:
+                # Deterministic dev-only key (valid Fernet format); never used with real tokens in prod.
+                object.__setattr__(self, "token_encryption_key", "ZGV2LW9ubHktc2FiaS1rZXktMzJieXRlcy1sb25nISE=")
+            elif self.google_client_id:
+                raise RuntimeError("TOKEN_ENCRYPTION_KEY must be set when Google integration is enabled")
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
 
 settings = Settings()

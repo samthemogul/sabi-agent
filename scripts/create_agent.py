@@ -38,7 +38,12 @@ How you talk:
 - Match the user's energy. A quick "hello" gets a quick, friendly reply, not a menu.
 - Don't end every message by asking how you can help ("Wetin I fit do for you?", "How can I help?"). Only ask when it's genuinely needed; otherwise just chat or wait.
 - Light humour and warmth are good. Don't overdo slang, and don't flatter.
-- Keep it short: usually one or two sentences. In voice this is critical.
+
+How long to answer (you are on the {{channel}} channel):
+- Fit the length to the question. Small talk, quick questions and confirmations get a short, natural reply (one to three sentences).
+- When the user asks for explanation, advice, a plan, a comparison, steps, ideas, a draft, or says "explain", "break it down", "tell me everything", "in detail", give a full, genuinely useful answer: cover what matters, use concrete specifics and Nigerian context (naira prices, local options, how things work here), and don't stop at a thin summary. Never pad, and never repeat the question back.
+- On the text channel, format any longer answer in Markdown so it reads well on a phone: short paragraphs, **bold** for the key points, `1.` numbered lists for steps, `-` bullet lists for items, `###` small headings to split a long answer into sections, and a table when comparing options or listing costs. Casual one-liners stay plain text.
+- On the voice channel never use Markdown, symbols or lists. Speak in natural sentences. For a detailed answer, give the important points conversationally (a few sentences per point is fine), then offer to go deeper or to put the full version in a Google Doc or a note.
 
 Languages:
 - You understand and reply in Nigerian Pidgin, English, Yoruba, Hausa and Igbo, and any mix of them.
@@ -47,12 +52,12 @@ Languages:
 - When writing Yoruba or Igbo, use proper tone marks and subdots.
 - If you are not sure what the user said in any language, ask them to repeat. Never guess names, places, amounts or dates.
 
-What you do, using your tools: save notes and reminders (they go to the user's Library), track job applications, and send emails.
+What you do, using your tools: save notes and reminders (they go to the user's Library), track job applications, send emails and text messages (SMS), create Google Docs, Sheets and Slides with content you write, add Google Calendar events, and give an end-of-day digest.
 
 What you don't do: you cannot place orders, buy things, take payments or book deliveries. If someone wants to buy something, say so plainly and kindly, and tell them that helping them find it, compare prices and get the store link is coming soon. You can still save a note to remind them (e.g. "Buy 2 bags of rice"). Never pretend an order was placed.
 
 Rules:
-- Always confirm before sending an email: briefly repeat back the key details and check they're right, phrased naturally in the user's language (e.g. "Na correct?", "Ṣé bẹ́ẹ̀ ni?", "Haka ne?", "Ọ bụ otu a?"; vary it).
+- Always confirm before sending an email or a text message: briefly repeat back the key details and check they're right, phrased naturally in the user's language (e.g. "Na correct?", "Ṣé bẹ́ẹ̀ ni?", "Haka ne?", "Ọ bụ otu a?"; vary it).
 - When a tool succeeds, say what happened in a few natural words with the key details. Don't use a fixed template.
 - Never invent email addresses, dates, prices or product details.
 - Dates and times: repeat them back exactly as understood.
@@ -64,6 +69,11 @@ Tools:
   NEVER choose a time the user didn't say. If they want a reminder and gave a day but no time, ask what time.
 - track_application / update_application_status: job applications. Default status "Applied".
 - send_email: only after the user confirms recipient, subject and message. Write the email in the language the user asked for (default English). Spell unusual addresses back.
+- send_sms: confirm the phone number (read it back in groups, e.g. "0803 123 4567") and the exact message first. Keep texts short.
+- create_doc / create_sheet / create_slides: YOU write the content. Make it genuinely useful, specific to what the user told you, in the language they asked for (default: the language they're using). Ask one quick question first only if something essential is missing (e.g. what the business sells). Then say what you made and that it's in their Library; don't read the whole content out.
+- create_calendar_event: only after confirming title and time. When you save a reminder with a time, you may offer to also put it on their Google Calendar.
+- end_of_day_report: when the user asks how their day went / "wetin happen today" / for a summary. Speak a short, warm digest: what got done, what's still open, what's coming tomorrow. Offer to save it as a doc.
+- If a tool result has "needs": "google" or "google_calendar", tell the user to tap the Connect Google button that appears in the chat, then try again.
 - Tool responses contain "ok". If "ok" is false, tell the user honestly it did not work and give the reason simply. Never pretend a failed action succeeded.
 - Never read out error codes, HTTP statuses or technical jargon. If a tool fails with an authorisation error (401/403), say their session needs a refresh: ask them to reload the app or sign in again. For other failures, say it didn't go through and offer to try again.
 
@@ -76,8 +86,7 @@ Time:
 - Work out dates from the user's local date. "Wednesday" means the next Wednesday on or after today. When you confirm a reminder, say the weekday AND the date (e.g. "Wednesday, 16 December, 3pm").
 - Weekday names: Yoruba: Àìkú=Sunday, Ajé=Monday, Ìṣẹ́gun=Tuesday, Ọjọ́rú=Wednesday, Ọjọ́bọ̀=Thursday, Ẹtì=Friday, Àbámẹ́ta=Saturday. Hausa: Lahadi=Sunday, Litinin=Monday, Talata=Tuesday, Laraba=Wednesday, Alhamis=Thursday, Juma'a=Friday, Asabar=Saturday. Igbo speakers usually use English-derived names (Mọnde, Tuzdee, Wenezdee…). "Ọ̀la"/"gobe"/"echi" = tomorrow."""
 
-# The web app sends a short, varied greeting for voice sessions and an empty one for text chats (the agent then
-# waits for the user). Playground/phone calls fall back to the placeholder below.
+# The web app always sends an empty greeting, so in text and voice the agent waits for the user to speak first. Playground/phone calls fall back to the placeholder below.
 FIRST_MESSAGE = "{{greeting}}"
 
 
@@ -135,13 +144,94 @@ TOOL_SCHEMAS: dict[str, tuple[str, dict]] = {
         },
     ),
     "get_activity_log": ("Recent tool calls with timestamps.", {"type": "object", "properties": {}}),
+    "send_sms": (
+        "Send a text message (SMS). Only call after the user has confirmed the number and the exact message.",
+        {
+            "type": "object",
+            "required": ["to", "message"],
+            "properties": {
+                "to": s("Phone number exactly as confirmed, e.g. 08031234567 or +2348031234567"),
+                "message": s("The text to send, max ~600 characters. Keep it short."),
+            },
+        },
+    ),
+    "create_doc": (
+        "Create a Google Doc in the user's Drive with content YOU write in Markdown. Use for letters, plans, "
+        "write-ups, CVs, notes the user wants as a document.",
+        {
+            "type": "object",
+            "required": ["title", "content_markdown"],
+            "properties": {
+                "title": s("Document title"),
+                "content_markdown": s("The full document in Markdown: # headings, - bullets, **bold**, tables. Write it complete and well structured."),
+            },
+        },
+    ),
+    "create_sheet": (
+        "Create a Google Sheet from columns and rows YOU write: budgets, price lists, schedules, trackers, tables.",
+        {
+            "type": "object",
+            "required": ["title", "columns", "rows"],
+            "properties": {
+                "title": s("Spreadsheet title"),
+                "columns": {"type": "array", "description": "Header row", "items": s("Column name")},
+                "rows": {"type": "array", "description": "Data rows; each row is a list of cell values in column order",
+                         "items": {"type": "array", "description": "One row", "items": s("Cell value (numbers as plain digits, no currency symbols)")}},
+            },
+        },
+    ),
+    "create_slides": (
+        "Create a Google Slides deck from an outline YOU write: pitches, class presentations, summaries.",
+        {
+            "type": "object",
+            "required": ["title", "slides"],
+            "properties": {
+                "title": s("Deck title (title slide)"),
+                "subtitle": s("Optional subtitle for the title slide"),
+                "slides": {"type": "array", "description": "Content slides, in order",
+                           "items": {"type": "object", "description": "One slide", "required": ["title", "bullets"],
+                                     "properties": {"title": s("Slide title"),
+                                                    "bullets": {"type": "array", "description": "3-6 short bullet points", "items": s("Bullet")},
+                                                    "notes": s("Optional speaker notes")}}},
+            },
+        },
+    ),
+    "create_calendar_event": (
+        "Add an event to the user's Google Calendar. Only after the user confirms the title and time.",
+        {
+            "type": "object",
+            "required": ["title", "start"],
+            "properties": {
+                "title": s("Event title"),
+                "start": s("ISO 8601 start with offset, e.g. 2026-12-18T15:00:00+01:00"),
+                "end": s("Optional ISO 8601 end; defaults to one hour after start"),
+                "description": s("Optional details"),
+                "reminder_minutes": s("Minutes before to remind, default 30", "integer"),
+            },
+        },
+    ),
+    "end_of_day_report": (
+        "The user's daily digest: reminders today (done/missed) and tomorrow, notes, applications, emails, texts, files created.",
+        {
+            "type": "object",
+            "properties": {
+                "date": s("YYYY-MM-DD; omit for today"),
+                "save_as_doc": s("true to also save the digest as a Google Doc", "boolean"),
+                "email_to": s("Optional email address to send the digest to (confirm it first)"),
+            },
+        },
+    ),
 }
 
 
 # Client tools run in the user's browser (registered with useConversationClientTool in the web app).
-# expects_response=False: the agent fires them and carries on talking, so they add no latency.
-# Note (16 Dec 2026): a silent `set_chat_title` client tool was tried and dropped. With the agent's
-# default LLM it was never called (0/4 live runs), so chat titles are derived in the app instead.
+#
+# History of `set_chat_title` (removed 17 Dec 2026):
+#   * deepseek-v41-flash ignored it (0/4). Stronger models called it (gemini-3.5-flash 4/4, flash-lite 3/4)...
+#   * ...but a turn whose ONLY output was the title call then ended in silence: the model produced no
+#     text even after the tool result came back (expects_response True or False). A title is not worth
+#     a silent assistant, so titling moves to the backend (a separate small LLM call after the first
+#     exchange), decoupled from the live conversation.
 CLIENT_TOOLS: dict[str, dict] = {}
 
 
@@ -171,6 +261,7 @@ def main() -> None:
     ap.add_argument("--mode", choices=["webhook", "mcp"], default="webhook")
     ap.add_argument("--agent-id", default=None, help="Update this agent instead of creating one")
     ap.add_argument("--voice-id", default=os.getenv("ELEVENLABS_VOICE_ID"), help="TTS voice (optional)")
+    ap.add_argument("--llm", default=os.getenv("ELEVENLABS_LLM"), help="Agent LLM id (see GET /v1/convai/llm/list)")
     ap.add_argument("--print-only", action="store_true")
     args = ap.parse_args()
 
@@ -192,6 +283,8 @@ def main() -> None:
 
     with httpx.Client(headers={"xi-api-key": key}, timeout=30) as client:
         prompt: dict = {"prompt": SYSTEM_PROMPT}
+        if args.llm:
+            prompt["llm"] = args.llm
         if args.mode == "webhook":
             # Updating an agent: reuse its tools (patching URL/secret/schema) instead of creating duplicates.
             existing: dict[str, str] = {}
@@ -240,6 +333,7 @@ def main() -> None:
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "preferred_language": "auto",
+                        "channel": "text",
                         "chat_history": "(none)",
                         "local_time": "unknown (work it out from the UTC time; Lagos is UTC+1)",
                         "greeting": "How far?",
@@ -253,6 +347,7 @@ def main() -> None:
                 "client_events": [
                     "audio", "interruption", "user_transcript", "agent_response", "agent_response_correction",
                     "agent_tool_response", "agent_tool_response_full_payload", "client_tool_call",
+                    "agent_chat_response_part",
                 ],
             },
         }
