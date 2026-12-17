@@ -4,6 +4,7 @@ import { Connectors } from './components/Connectors'
 import { Library } from './components/Library'
 import { EmptyState } from './components/EmptyState'
 import { LanguagePicker } from './components/LanguagePicker'
+import { LiveView } from './components/LiveView'
 import { Messages } from './components/Messages'
 import { Sidebar } from './components/Sidebar'
 import { SignIn } from './components/SignIn'
@@ -11,6 +12,7 @@ import { api } from './api'
 import { newChatId, useChats, type Chat } from './lib/chats'
 import { useAuth } from './lib/auth'
 import { ChatActionsContext, type ChatActions } from './lib/chatActions'
+import { useCamera } from './lib/useCamera'
 import { languageByCode } from './lib/languages'
 import { AGENT_ID, useSabiChat } from './lib/useSabiChat'
 
@@ -130,7 +132,8 @@ function ChatApp({ userId }: { userId: string }) {
     return () => window.clearTimeout(t)
   }, [flash])
 
-  const chat = useSabiChat(userId, activeId, activeChat)
+  const camera = useCamera()
+  const chat = useSabiChat(userId, activeId, activeChat, camera)
   const { send: chatSend, researchUpdate } = chat
   const chatActions = useMemo<ChatActions>(() => ({ uid: userId, send: chatSend, researchUpdate }), [userId, chatSend, researchUpdate])
   const empty = chat.loaded && chat.items.length === 0
@@ -138,6 +141,7 @@ function ChatApp({ userId }: { userId: string }) {
 
   return (
     <div className="flex h-dvh">
+      {chat.videoOn && <LiveView chat={chat} camera={camera} />}
       <Sidebar
         uid={userId}
         chats={chats}
@@ -192,7 +196,7 @@ function ChatApp({ userId }: { userId: string }) {
 
         <footer className="bg-gradient-to-t from-stone-50 via-stone-50 to-transparent pb-[max(env(safe-area-inset-bottom),1rem)] pt-2 dark:from-stone-950 dark:via-stone-950">
           <div className="mx-auto max-w-3xl px-4">
-            <Composer chat={chat} />
+            <Composer chat={chat} camera={camera} />
             <p className="mt-2 text-center text-[11px] text-stone-400">
               {!AGENT_ID
                 ? 'Agent not configured — set VITE_ELEVENLABS_AGENT_ID.'

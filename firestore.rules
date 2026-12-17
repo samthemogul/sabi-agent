@@ -36,7 +36,8 @@ service cloud.firestore {
           allow read: if isOwner(uid);
           allow create: if isOwner(uid)
             && request.resource.data.keys().hasOnly(
-                 ['kind', 'role', 'text', 'via', 'tool', 'callId', 'ok', 'result', 'error', 'needs', 'tone', 'createdAt'])
+                 ['kind', 'role', 'text', 'via', 'tool', 'callId', 'ok', 'result', 'error', 'needs', 'tone', 'attachment', 'createdAt'])
+            && (!('attachment' in request.resource.data) || request.resource.data.attachment == 'camera')
             && request.resource.data.kind in ['text', 'tool', 'notice', 'options', 'products']
             && (!('text' in request.resource.data) || (request.resource.data.text is string
                 && request.resource.data.text.size() <= 20000))

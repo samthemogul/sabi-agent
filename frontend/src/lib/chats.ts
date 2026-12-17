@@ -39,7 +39,7 @@ export interface Chat {
 }
 
 export type ChatItem =
-  | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice'; streaming?: boolean; createdAt?: Date }
+  | { kind: 'text'; id: string; role: 'user' | 'agent'; text: string; via: 'text' | 'voice'; attachment?: 'camera'; streaming?: boolean; createdAt?: Date }
   | { kind: 'tool'; id: string; callId: string; tool: string; ok: boolean; result?: Record<string, unknown>; error?: string; needs?: string; createdAt?: Date }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; createdAt?: Date }
 
@@ -72,7 +72,7 @@ function toChat(id: string, d: DocumentData): Chat {
 
 function toItem(id: string, d: DocumentData): ChatItem | null {
   const createdAt = toDate(d.createdAt)
-  if (d.kind === 'text') return { kind: 'text', id, role: d.role, text: d.text, via: d.via ?? 'text', createdAt }
+  if (d.kind === 'text') return { kind: 'text', id, role: d.role, text: d.text, via: d.via ?? 'text', attachment: d.attachment === 'camera' ? 'camera' : undefined, createdAt }
   if (d.kind === 'tool')
     return { kind: 'tool', id, callId: d.callId, tool: d.tool, ok: !!d.ok, result: d.result ?? undefined, error: d.error ?? undefined, needs: d.needs ?? undefined, createdAt }
   if (d.kind === 'notice') return { kind: 'notice', id, text: d.text, tone: d.tone ?? 'info', createdAt }

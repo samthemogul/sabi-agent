@@ -29,6 +29,7 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
             </p>
           )
         }
+        if (item.kind === 'tool' && item.tool === 'look_at_camera') return null // saved by older builds
         if (item.kind === 'tool') {
           return (
             <div key={item.id} className="flex min-w-0 sm:pl-10">
@@ -49,11 +50,6 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
             >
               {mine ? item.text : <Markdown text={item.text} />}
               {item.streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-stone-400 align-text-bottom" aria-hidden />}
-              {item.via === 'voice' && (
-                <span className={`ml-2 align-middle text-[10px] ${mine ? 'text-white/70' : 'text-stone-400'}`} title="Spoken">
-                  🎙
-                </span>
-              )}
             </div>
           </div>
         )

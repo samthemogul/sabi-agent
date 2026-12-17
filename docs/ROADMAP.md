@@ -401,20 +401,54 @@ prices and a button to the store. Sabi never buys.
   - Why not the voice agent: the title client tool made the live agent go **silent** whenever it
     was the turn's only output (tested 17 Dec), so it was removed.
 
-### Phase 5: Camera ("show Sabi")
-- [ ] Camera button. `getUserMedia({video})` shows a preview tile in the voice bar, with front/back
-      switch on phones.
-- [ ] On each user turn (voice or text) while the camera is on: grab a frame (JPEG, about 768 px,
-      quality 0.7), call `uploadFile`, then `sendMultimodalMessage({text, fileIds})`. There's also a
-      manual "📸 Look" button.
-- [ ] Confirm the agent's LLM is vision-capable and pick the model in `create_agent.py`. Measure the
-      added latency per frame.
-- [ ] Use cases to demo: "How much this one go cost?" (product → `search_products`), reading a
-      receipt or price list into a note or a Google Sheet, "Wetin be this?".
-- [ ] Privacy: frames are sent only with a user turn, the camera indicator is always visible, and
-      nothing is stored unless the user saves it.
-- [ ] **Done when**: pointing the phone at a product and asking about it returns a correct answer and
-      price search within about 3 s of finishing speaking. Write up honestly whether it feels "live".
+### Phase 5: Live video ("show Sabi") ✅ (17 Dec)
+Product decision (user, 17 Dec): **Gemini-Live style.** A video button beside the mic switches to a
+full-screen camera call: you talk, and Sabi uses what the camera sees to answer. No Look button.
+The use case is interacting with your surroundings (market prices, receipts, signs, products).
+
+Constraint found (live tests):
+- ElevenLabs vision works via `uploadFile` (~2 s for a JPEG) + `sendMultimodalMessage`. It read a
+  provision list exactly.
+- **But any image message, even with no text, triggers a reply**, so frames can't be streamed
+  into the conversation silently.
+
+Design that gives the "it's watching" feel anyway:
+- While you speak on a live call (`onVadScore > 0.5`), the app uploads a frame every 1.2 s (640 px,
+  q 0.65) and keeps the last 3. Uploads happen only while you talk, which saves mobile data.
+- When a question needs eyes, Sabi calls the `look_at_camera` client tool. The handler attaches
+  the newest 1–2 already-uploaded frames (under 3 s old; a fresh capture if not) as the next user
+  turn. Sabi then answers from them.
+- Because a new user turn always follows the tool, it can't end in silence (the bug that killed
+  the title tool).
+- Measured: the look call takes about 0.8 s, and the answer arrives **1.6–2.1 s** after the
+  question.
+
+Reliability (3 runs × 6 questions on gpt-5.4-mini):
+- First tries: a vague first question ("Which one is cheaper?") made Sabi ask for a picture (0/2).
+- After prompt tuning ("on a live call, assume every question is about what's in front of the
+  camera; never ask for a picture; look again on each new question"):
+  - first question looked 3/3, new scene 3/3, Yoruba "Ki ni eleyi?" 3/3
+  - small talk never looked
+  - quick follow-ups about the same scene sometimes reuse the view from seconds before
+
+Built:
+- `LiveView`: full-screen camera with a "Live · Sabi dey watch & listen" status, live captions
+  (your words and Sabi's reply), an orb that glows with whoever is talking, switch camera, mute,
+  End and close. Safe-area aware for phones.
+- Starting live from a text chat reopens the session as voice with `camera: "live"`. Turning it
+  on or off mid-call sends a contextual update. If the call drops, the camera closes too.
+- Transcript turns spoken during live video are saved with a "Live video" label. Frames are
+  never stored by us.
+- Removed the earlier snapshot design (Look button, camera tile, picture attached to every typed
+  message).
+- Verified end to end in Chromium (phone viewport): fake camera showing two products, fake mic
+  playing a spoken question ("What are these two things I am holding? Which one is cheaper?").
+  Sabi answered correctly ("Honeywell… ₦2,050"). End released the camera. No console errors.
+- Honest note: it's frames-on-demand, not continuous video understanding. It sees the last second
+  or two when it looks, which covers "wetin be this / how much / read am". It won't follow
+  motion like a real video model.
+- To test on a real phone during the final live tests: outdoor light, a market shelf, a receipt,
+  and data use per minute.
 
 ### Phase 6: PWA (install on phone)
 - [ ] `vite-plugin-pwa`: manifest (name, short_name "Sabi", theme colour, icons 192/512/maskable),

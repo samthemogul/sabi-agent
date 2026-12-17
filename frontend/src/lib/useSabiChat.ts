@@ -1,10 +1,11 @@
-import { useConversation } from '@elevenlabs/react'
+import { useConversation, useConversationClientTool } from '@elevenlabs/react'
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { appendMessage, useMessages, type Chat, type ChatItem, type NewChatItem } from './chats'
 import { db } from './firebase'
 import type { ResearchJob } from '../types'
+import type { Camera } from './useCamera'
 import { languageByCode, type LanguageCode } from './languages'
 
 export type { ChatItem } from './chats'
@@ -12,6 +13,9 @@ export type { ChatItem } from './chats'
 export const AGENT_ID = (import.meta.env.VITE_ELEVENLABS_AGENT_ID as string | undefined) || undefined
 
 export type Mode = 'idle' | 'text' | 'voice'
+
+/** Tools that are plumbing, not actions the user cares about: never shown as cards. */
+const HIDDEN_TOOLS = new Set(['look_at_camera'])
 
 const localId = () => `local-${Math.random().toString(36).slice(2, 10)}`
 const langKey = (userId: string) => `sabi.lang.${userId}`
@@ -86,7 +90,7 @@ function localTime(): string {
  * One chat's conversation with Sabi. The transcript lives in Firestore (synced across devices);
  * a text or voice ElevenLabs session is opened on demand and bound to this chat's id.
  */
-export function useSabiChat(userId: string, chatId: string, chat: Chat | undefined) {
+export function useSabiChat(userId: string, chatId: string, chat: Chat | undefined, camera: Camera) {
   const { items: persisted, loaded } = useMessages(userId, chatId)
   const [notices, setNotices] = useState<ChatItem[]>([]) // transient, not persisted
   const [language, setLanguageState] = useState<LanguageCode>(() => loadLanguage(userId))
@@ -105,6 +109,13 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
   const seenCalls = useRef(new Set<string>())
   // Messages typed before their chat's session connected, tagged with the chat they belong to.
   const pending = useRef<{ chat: string; text: string }[]>([])
+  const cameraRef = useRef(camera)
+  // Live video: frames uploaded in the background while the user talks (newest last), so when
+  // Sabi looks, the last second or two of video is already on ElevenLabs' side.
+  const frames = useRef<{ fileId: string; at: number }[]>([])
+  const uploading = useRef(false)
+  const [videoOn, setVideoOn] = useState(false)
+  const liveRef = useRef(false)
   const nextStart = useRef<Exclude<Mode, 'idle'> | null>(null)
   const waitingRef = useRef(false)
   const closeWhenIdle = useRef<number | null>(null) // timer id while a background reply is awaited
@@ -115,6 +126,8 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
   useEffect(() => {
     itemsRef.current = persisted
     chatRef.current = chat
+    cameraRef.current = camera
+    liveRef.current = videoOn
     modeRef.current = mode
     waitingRef.current = waiting
   })
@@ -179,7 +192,13 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
           return
         }
       }
-      write({ kind: 'text', role, text: m.message, via: modeRef.current === 'voice' ? 'voice' : 'text' })
+      write({
+        kind: 'text',
+        role,
+        text: m.message,
+        via: modeRef.current === 'voice' ? 'voice' : 'text',
+        ...(liveRef.current && role === 'user' ? { attachment: 'camera' as const } : {}),
+      })
     },
     onAgentChatResponsePart: (part) => {
       const target = sessionChat.current
@@ -192,6 +211,7 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       // 'stop': keep showing it until the final agent_response is saved (onMessage clears it).
     },
     onAgentToolResponse: (t) => {
+      if (HIDDEN_TOOLS.has(t.tool_name)) return // internal, no card in the chat
       if (seenCalls.current.has(t.tool_call_id)) return
       seenCalls.current.add(t.tool_call_id)
       const full = 'full_tool_result' in t ? (t.full_tool_result as string) : undefined
@@ -202,18 +222,24 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
       const mine = pending.current.filter((p) => p.chat === sessionChat.current)
       pending.current = pending.current.filter((p) => p.chat !== sessionChat.current)
       for (const p of mine) conversation.sendUserMessage(p.text)
+      if (liveRef.current) void pushFrame()
     },
     onDisconnect: () => {
       if (closeWhenIdle.current !== null) window.clearTimeout(closeWhenIdle.current)
       closeWhenIdle.current = null
       setWaiting(false)
       setLive(null)
+      frames.current = []
       setMode('idle')
       seenCalls.current.clear()
       const queued = nextStart.current
       nextStart.current = null
       if (queued) setTimeout(() => void open(queued), 50)
       else sessionChat.current = null
+    },
+    onVadScore: ({ vadScore }) => {
+      // The user is talking on a live video call: keep the last second or two of video uploaded.
+      if (vadScore > 0.5 && liveRef.current) void pushFrame()
     },
     onError: (message) => {
       setWaiting(false)
@@ -223,6 +249,48 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
 
   useEffect(() => {
     convRef.current = conversation
+  })
+
+  /** Capture the current camera frame and upload it to this conversation; returns its file id. */
+  async function uploadFrame(): Promise<string | null> {
+    const blob = await cameraRef.current.capture(640, 0.65)
+    if (!blob) return null
+    try {
+      return (await convRef.current.uploadFile(blob)).fileId
+    } catch {
+      return null
+    }
+  }
+
+  /** Background frame upload (throttled to one per 1.2 s; keeps the last 3). */
+  async function pushFrame() {
+    const last = frames.current[frames.current.length - 1]
+    if (uploading.current || (last && Date.now() - last.at < 1200)) return
+    if (convRef.current.status !== 'connected') return
+    uploading.current = true
+    const fileId = await uploadFrame()
+    if (fileId) frames.current = [...frames.current, { fileId, at: Date.now() }].slice(-3)
+    uploading.current = false
+  }
+
+  /** What Sabi sees: the newest 1-2 background frames if they're fresh, else a new capture. */
+  async function currentFrames(): Promise<string[]> {
+    const fresh = frames.current.filter((f) => Date.now() - f.at < 3000).slice(-2)
+    if (fresh.length) return fresh.map((f) => f.fileId)
+    const fileId = await uploadFrame()
+    return fileId ? [fileId] : []
+  }
+
+  // Sabi looks (live video): the latest frames follow as the next user turn, so it always answers.
+  useConversationClientTool('look_at_camera', async () => {
+    if (!liveRef.current || !cameraRef.current.on) return 'Live video is off. Ask the user to tap the video button to show you.'
+    const fileIds = await currentFrames()
+    if (!fileIds.length) return 'The camera picture did not come through. Ask the user to hold on and try again.'
+    const marker = '(camera picture)'
+    recentSent.current = [...recentSent.current.slice(-9), marker]
+    convRef.current.sendMultimodalMessage({ text: marker, fileIds })
+    void pushFrame()
+    return 'The latest frames are attached to the next message. Answer from them.'
   })
 
   const open = useCallback(
@@ -249,6 +317,7 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
         dynamicVariables: {
           preferred_language: languageByCode(language).promptName,
           channel: target,
+          camera: liveRef.current ? 'live' : 'off',
           chat_history: historyFor(itemsRef.current, research.current),
           local_time: localTime(),
           // No opener in text or voice: the user always speaks first, Sabi just listens.
@@ -357,6 +426,44 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     [conversation, userId],
   )
 
+  /** Live video call: full-screen camera + voice. Sabi watches while you talk. */
+  const startLive = useCallback(async () => {
+    if (!(await cameraRef.current.start())) return
+    liveRef.current = true
+    setVideoOn(true)
+    if (convRef.current.status === 'connected' && modeRef.current === 'voice') {
+      convRef.current.sendContextualUpdate('Live video started: the user is now showing you their camera (see the live video rules).')
+      void pushFrame()
+    } else {
+      void startVoice()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const stopLive = useCallback((endCall = true) => {
+    liveRef.current = false
+    setVideoOn(false)
+    frames.current = []
+    cameraRef.current.stop()
+    if (endCall) {
+      nextStart.current = null
+      convRef.current.endSession()
+    } else if (convRef.current.status === 'connected') {
+      convRef.current.sendContextualUpdate('Live video stopped: you can no longer see anything.')
+    }
+  }, [])
+
+  // The call ended (hang-up, network, chat switch): close the camera too.
+  // (Checked after a beat: switching a text session to voice passes through 'idle' briefly.)
+  useEffect(() => {
+    if (mode !== 'idle' || !liveRef.current) return
+    const t = window.setTimeout(() => {
+      if (modeRef.current === 'idle' && liveRef.current && convRef.current.status === 'disconnected') stopLive(false)
+    }, 800)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
+
   /** After Sabi's first reply in a chat, ask the backend (Claude) to name it. Once per chat; the
    * backend also skips chats that already have an AI or user title. */
   function requestTitle(cid: string) {
@@ -364,7 +471,8 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     const c = cid === chatId ? chatRef.current : undefined
     if (c && c.titleSource && c.titleSource !== 'auto') return
     titled.current.add(cid)
-    window.setTimeout(() => void api.titleChat(cid).catch(() => titled.current.delete(cid)), 1500)
+    // One attempt per chat per session (if titles aren't configured, the backend says 503: don't retry).
+    window.setTimeout(() => void api.titleChat(cid).catch(() => {}), 1500)
   }
 
   /** Research cards report every snapshot. When a job this session watched finishes, tell the live
@@ -409,6 +517,9 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     getInputVolume: conversation.getInputVolume,
     getOutputVolume: conversation.getOutputVolume,
     send,
+    videoOn,
+    startLive,
+    stopLive,
     researchUpdate,
     startVoice,
     stopVoice,
