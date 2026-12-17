@@ -10,6 +10,10 @@ Routes
   GET   /api/connectors               status of every connector (Google, email, SMS, research) [Firebase ID token]
   POST  /api/research/{id}/cancel     stop a running research job                  [Firebase ID token]
   POST  /api/chats/{id}/title         name a chat from its first messages (Claude) [Firebase ID token]
+  GET   /api/push/config              VAPID public key for the browser             [Firebase ID token]
+  POST  /api/push/subscribe           save a device for reminder notifications     [Firebase ID token]
+  POST  /api/push/unsubscribe         forget a device                              [Firebase ID token]
+  POST  /api/push/test                send a test notification                     [Firebase ID token]
   GET   /api/integrations/google      connection status                           [Firebase ID token]
   POST  /api/integrations/google/connect   → Google consent URL (state-signed)    [Firebase ID token]
   GET   /api/integrations/google/callback  OAuth redirect target (state-verified)
@@ -24,6 +28,7 @@ to Firestore directly under security rules (firestore.rules), so there is no pol
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -37,6 +42,7 @@ from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import google_workspace as gw
+import push
 import research
 import tools
 from auth import AuthError, User, authenticate_tool_call, current_user, mint_session
@@ -61,8 +67,11 @@ mcp_app = mcp.streamable_http_app(
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     log.info("Sabi API starting (project=%s, emulators=%s)", settings.firebase_project_id, settings.using_emulators)
+    scheduler = asyncio.create_task(push.scheduler_loop()) if push.configured() and settings.push_scheduler else None
     async with mcp.session_manager.run():
         yield
+    if scheduler:
+        scheduler.cancel()
     await research.cancel_all()
     await tools._http.aclose()  # noqa: SLF001
     await gw._http.aclose()  # noqa: SLF001
@@ -137,6 +146,8 @@ async def delete_library(collection: str, item_id: str, user: User = Depends(cur
     _check_library(collection, item_id, deletable=True)
     store = UserStore(user.uid)
     await store.col(collection).document(item_id).delete()
+    if collection == "notes":
+        await push.cancel_reminder(user.uid, item_id)
     await store.log_activity({"tool": f"delete_{collection[:-1]}", "source": "app",
                               "inputSummary": tools._summarise({"id": item_id}), "success": True})  # noqa: SLF001
     return {"ok": True}
@@ -151,6 +162,41 @@ async def delete_chat(chat_id: str, user: User = Depends(current_user)) -> dict[
         raise HTTPException(status_code=400, detail="Invalid chat id")
     deleted = await UserStore(user.uid).delete_chat(chat_id)
     return {"ok": True, "deleted_messages": deleted}
+
+
+# ---------------------------------------------------------------- web push
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: dict[str, str]
+
+
+@app.get("/api/push/config")
+async def push_config(user: User = Depends(current_user)) -> dict[str, Any]:
+    return {"available": push.configured(), "public_key": settings.vapid_public_key or None}
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(body: PushSubscription, request: Request, user: User = Depends(current_user)) -> dict[str, Any]:
+    if not push.configured():
+        raise HTTPException(status_code=503, detail="Push isn't set up on the server (VAPID keys)")
+    try:
+        return await push.subscribe(user.uid, body.model_dump(), request.headers.get("user-agent"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/push/unsubscribe")
+async def push_unsubscribe(body: PushSubscription, user: User = Depends(current_user)) -> dict[str, Any]:
+    await push.unsubscribe(user.uid, body.endpoint)
+    return {"ok": True}
+
+
+@app.post("/api/push/test")
+async def push_test(user: User = Depends(current_user)) -> dict[str, Any]:
+    sent = await push.send_to_user(user.uid, "Sabi", "Notifications dey work. I go remind you when e reach time.", url="/connectors")
+    return {"sent": sent}
 
 
 def _check_id(value: str, what: str) -> None:

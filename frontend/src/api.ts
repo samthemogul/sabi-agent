@@ -28,6 +28,10 @@ export const api = {
     request<{ ok: boolean }>(`/api/library/${collection}/${id}`, { method: 'DELETE' }),
   cancelResearch: (jobId: string) => request<{ ok: boolean; status: string }>(`/api/research/${jobId}/cancel`, { method: 'POST' }),
   titleChat: (chatId: string) => request<{ title: string; titleSource: string }>(`/api/chats/${chatId}/title`, { method: 'POST' }),
+  pushConfig: () => request<{ available: boolean; public_key: string | null }>('/api/push/config'),
+  pushSubscribe: (sub: PushSubscriptionJSON) => request<{ ok: boolean }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub) }),
+  pushUnsubscribe: (sub: PushSubscriptionJSON) => request<{ ok: boolean }>('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify(sub) }),
+  pushTest: () => request<{ sent: number }>('/api/push/test', { method: 'POST' }),
   googleStatus: () => request<GoogleStatus>('/api/integrations/google'),
   connectors: () => request<ConnectorsStatus>('/api/connectors'),
   /** Sends the browser to Google's consent screen; Google returns to `returnTo` with ?google=… */

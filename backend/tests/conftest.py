@@ -25,6 +25,9 @@ os.environ["TERMII_SENDER_ID"] = "Sabi"
 os.environ["SMS_DAILY_LIMIT"] = "3"
 os.environ["ANTHROPIC_API_KEY"] = "test-anthropic-key"  # call_model is faked in tests; never hits the API
 os.environ["RESEARCH_DAILY_LIMIT"] = "2"
+os.environ["VAPID_PUBLIC_KEY"] = "BTest-public-key"  # sending is faked in tests (push._webpush)
+os.environ["VAPID_PRIVATE_KEY"] = "test-private-key"
+os.environ["PUSH_SCHEDULER"] = "off"  # tests call push.run_due() directly
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

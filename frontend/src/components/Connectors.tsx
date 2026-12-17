@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type ConnectorsStatus } from '../api'
+import { usePush } from '../lib/usePush'
 import { GoogleG } from './ToolCard'
 
 /** Everything Sabi can be connected to: what it unlocks, its state, and how to connect/disconnect. */
@@ -21,6 +22,8 @@ export function Connectors() {
   }, [load])
 
   const g = st?.google
+  const push = usePush()
+  const [tested, setTested] = useState<string | null>(null)
   const connect = async (calendar: boolean) => {
     setBusy(calendar ? 'calendar' : 'google')
     try {
@@ -76,6 +79,45 @@ export function Connectors() {
                 {g.connected ? 'Allow' : 'Connect'}
               </Btn>
             )
+          }
+        />
+        <Card
+          icon={<span className="text-lg">🔔</span>}
+          title="Reminder notifications"
+          blurb="Sabi taps you on this phone when a reminder is due, even when the app is closed."
+          detail={
+            push.error ??
+            tested ??
+            {
+              loading: 'Checking…',
+              unsupported: 'This browser can’t show notifications.',
+              'needs-install': 'On iPhone, install Sabi first (Share → Add to Home Screen), then turn this on.',
+              unavailable: 'Not set up on this server yet.',
+              denied: 'Notifications are blocked. Allow them in your browser or phone settings.',
+              off: 'Off on this device.',
+              on: 'On for this device.',
+            }[push.state]
+          }
+          state={push.state === 'loading' ? 'loading' : push.state === 'on' ? 'connected' : push.state === 'off' ? 'off' : 'unavailable'}
+          action={
+            push.state === 'on' ? (
+              <>
+                <Btn
+                  subtle
+                  onClick={async () => {
+                    const r = await push.test().catch(() => null)
+                    setTested(r ? (r.sent ? 'Test sent. Check your notifications.' : 'No device got it. Turn it off and on again.') : 'Couldn’t send a test.')
+                  }}
+                >
+                  Test
+                </Btn>
+                <Btn subtle onClick={() => void push.disable()}>
+                  Turn off
+                </Btn>
+              </>
+            ) : push.state === 'off' ? (
+              <Btn onClick={() => void push.enable()}>Turn on</Btn>
+            ) : null
           }
         />
         <Card

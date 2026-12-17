@@ -57,7 +57,10 @@ export function Composer({ chat, camera }: { chat: SabiChat; camera: Camera }) {
           !voice && (
             <>
             <button
-              onClick={() => void chat.startLive()}
+              onClick={() => {
+                navigator.vibrate?.(12)
+                void chat.startLive()
+              }}
               aria-label="Live video with Sabi"
               title="Live video: show Sabi wetin dey around you"
               className="grid size-11 shrink-0 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-white"
@@ -68,7 +71,10 @@ export function Composer({ chat, camera }: { chat: SabiChat; camera: Camera }) {
               </svg>
             </button>
             <button
-              onClick={chat.startVoice}
+              onClick={() => {
+                navigator.vibrate?.(12)
+                void chat.startVoice()
+              }}
               aria-label="Talk to Sabi"
               className="grid size-11 shrink-0 place-items-center rounded-full bg-stone-900 text-white transition hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200"
             >

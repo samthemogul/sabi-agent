@@ -450,26 +450,59 @@ Built:
 - To test on a real phone during the final live tests: outdoor light, a market shelf, a receipt,
   and data use per minute.
 
-### Phase 6: PWA (install on phone)
-- [ ] `vite-plugin-pwa`: manifest (name, short_name "Sabi", theme colour, icons 192/512/maskable),
-      iOS meta tags and splash screens.
-- [ ] Service worker:
-  - Cache the app shell.
-  - Offline screen.
-  - Queue typed messages while offline and send them on reconnect.
-  - Firestore offline persistence.
-- [ ] Install prompt (Android `beforeinstallprompt`; iOS "Add to Home Screen" hint).
-- [ ] Mobile polish:
-  - Safe areas and keyboard-aware composer.
-  - Haptics on the mic button where supported.
-  - Large tap targets.
-  - Data-light mode (no auto images on slow connections).
-- [ ] Web push for reminders and the end-of-day report (FCM). Note: iOS only allows push for
-      installed PWAs.
-- [ ] Lighthouse PWA and performance audit, with the score recorded in the README.
-- [ ] README: add "Native app (Android/iOS) coming soon."
-- [ ] **Done when**: it installs from Chrome on Android and Safari on iOS, opens offline to the shell,
-      and a reminder push arrives.
+### Phase 6: PWA (install on phone) ✅ (17 Dec; real-phone checks wait for the final live tests)
+- [x] `vite-plugin-pwa` 2.0:
+  - Manifest: name, `short_name` "Sabi", standalone, portrait, theme `#0f7a4a`, icons 192/512
+    plus a maskable 512 and the Apple touch icon (all generated from the logo), shortcuts (New
+    chat, Library).
+  - iOS meta tags and `viewport-fit=cover`.
+- [x] Service worker (Workbox, `registerType: 'prompt'`):
+  - Precaches the app shell, with the SPA navigation fallback. API, Firestore, Auth and
+    ElevenLabs traffic is never cached.
+  - A "New version of Sabi dey · Update" banner instead of auto-reloading, so a live call is
+    never cut. Update checks run hourly.
+- [x] Offline:
+  - A "You're offline" banner.
+  - Firestore persistent cache, so chats and Library open offline.
+  - Typed messages are written right away (Firestore queues them) and kept in a per-chat
+    localStorage outbox, which is sent automatically on `online` or when the chat is reopened.
+  - Voice and live video say they need network.
+  - Verified: a message sent offline showed at once, and Sabi replied 3 s after reconnecting.
+- [x] Install: an "Install Sabi" card in the sidebar (Chrome `beforeinstallprompt` one-tap; iOS
+      "Share → Add to Home Screen" hint). Dismissible; hidden when already installed.
+- [x] **Web push for reminders** (VAPID, `pywebpush`; no FCM dependency):
+  - `save_note` with `remind_at` writes `reminders_due/{uid}_{noteId}`. Marking it done or deleting
+    it cancels; un-ticking reschedules.
+  - A scheduler loop in every worker claims due rows with a **compare-and-delete** (delete only if
+    unchanged since read), so exactly one worker sends.
+    - The first version used a transaction, and the 2-worker test showed it **deadlocks in
+      lockstep** (both give up after 5 retries).
+  - Dead devices (404/410) are removed.
+  - The service worker shows the notification; tapping it opens Library → Reminders.
+  - Connectors has a "Reminder notifications" card: Turn on / Test / Turn off, with honest
+    states (blocked, iOS needs install, not configured).
+  - `scripts/gen_vapid.py` generates the keys. **5 new tests (56 total).**
+- [x] Mobile polish: a light haptic on the mic and video buttons, safe areas, and a static splash
+      in `index.html` (logo on first paint, no white screen).
+- [x] **Code splitting:**
+  - Before: 514 KB gzipped, all loaded upfront.
+  - Now: the first screen is about 105 KB (React + Firebase Auth). `ChatApp` (Firestore, the
+    ElevenLabs SDK, Markdown; about 414 KB) is lazy and prefetched when the browser is idle
+    (skipped on Save-Data / 2G).
+  - Firestore init moved to `lib/db.ts` so the sign-in screen doesn't pull it in.
+  - Lesson: manual vendor `advancedChunks` groups broke module init order in the production build
+    ("a is not a function", "A_ is not a constructor"). Removed; the lazy boundary does the job.
+- [x] **Lighthouse** (mobile, simulated slow 4G, production build):
+  - Performance 87 · Accessibility 100 · Best Practices 100 · SEO 100.
+  - FCP 1.4 s, TBT 0–40 ms, CLS 0. LCP is 4.0 s (the sign-in copy waits on the 105 KB entry).
+  - Performance was 65 before idle prefetch: prefetching at 0.8 s caused 970 ms of blocking time.
+- [x] README rewritten (features, install, performance) with "Native Android / iOS app coming soon".
+- [ ] Real-device checks (final live tests):
+  - install from Chrome on Android and Safari on iOS
+  - offline launch
+  - a reminder push arriving with the app closed
+  - Headless Chromium always denies notifications, so delivery can't be tested in CI.
+- Later: data-light mode for product images; a daily digest push.
 
 ### Phase 7: Scale, speed, hardening
 - [ ] Re-run the load tests against the Firestore backend: same mix, 50/200/500/1000 users, locally

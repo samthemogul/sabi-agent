@@ -22,7 +22,10 @@ interface PendingDelete {
  *   Docs & notes · Reminders · Applications · Activity (the audit trail of every tool call).
  */
 export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId: string) => void }) {
-  const [tab, setTab] = useState<Tab>('docs')
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab') // e.g. from a reminder notification
+    return t === 'reminders' || t === 'research' || t === 'applications' || t === 'activity' ? t : 'docs'
+  })
   const [q, setQ] = useState('')
   const [pending, setPending] = useState<PendingDelete | null>(null)
   const [error, setError] = useState<string | null>(null)

@@ -1,25 +1,33 @@
 # Sabi: talk am, Sabi go do am
 
-**Sabi** is a chat assistant for everyday Nigerians: traders, students, job seekers. You can type to
-it or talk to it, in Nigerian Pidgin, English, Yorùbá, Hausa or Igbo. It saves notes and reminders,
-tracks job applications, and sends email. Product research with store links is coming next. Every
-action shows up as a card in the chat and lands in your **Library**: Docs & notes, Reminders,
-Applications, and an Activity log of every tool call.
+**Sabi** is an assistant for everyday Nigerians: traders, students, job seekers. You type, talk, or
+switch on **live video** and show it what's around you, in Nigerian Pidgin, English, Yorùbá, Hausa
+or Igbo. It saves notes and reminders (and notifies your phone when they're due), tracks job
+applications, sends email and SMS, writes Google Docs, Sheets and Slides, and **researches the web**
+on its own: it plans, searches, reads pages and comes back with real products, prices and store
+links. Every action shows up as a card in the chat and lands in your **Library**.
+
+It's a **PWA**: install it from the browser onto your phone's home screen. **A native Android / iOS
+app is coming soon.**
 
 - **Live demo:** _TODO: Vercel URL_
 - **API:** _TODO: Render URL_ (`/health`, `/tools`, `/mcp`)
 - **60-second video:** _TODO: link_
 
 > "Remind me say I get supervisor meeting Wednesday 3pm."
-> → *"Wednesday, 16 December, 3pm. I go remind you."* → the reminder appears in the Library.
+> → *"Wednesday, 16 December, 3pm. I go remind you."* → it's in the Library, and your phone buzzes at 3pm.
 
-## Text + voice, one agent
+## What it does
 
-The web app talks to a single ElevenLabs agent in two ways. Typing opens a **text-only** session;
-tapping the mic opens a **voice** session (WebRTC). When you switch, the transcript so far is passed
-in as the `chat_history` dynamic variable, so Sabi keeps context. Tool results stream back to the
-browser (`agent_tool_response_full_payload`) and render as cards. If that event is disabled, the
-app falls back to the backend's activity log.
+| | |
+|---|---|
+| **Text + voice, one agent** | One ElevenLabs agent. Typing opens a text-only session; the mic opens a voice session (WebRTC). Replies stream in token by token. The transcript carries over when you switch. |
+| **Live video** | The video button opens a full-screen camera call. While you talk, the app keeps the last second or two of video uploaded. When your question needs eyes ("wetin be this?", "how much?", "read am"), Sabi looks and answers in about 2 s. |
+| **Research agent** | "I wan buy rechargeable fan under 40k": the voice agent hands the task to a Claude research job (`claude-opus-5-5`) that plans subtasks, searches and reads the web, then shows a live card with the plan, sources, a product carousel ("Buy on Jumia ↗") and a summary with citations. Sabi never buys anything. |
+| **Library** | Docs & notes, Reminders, Research, Applications, and an Activity log of every tool call. |
+| **Connectors** | Google Workspace (Docs, Sheets, Slides, Calendar), email, SMS (Termii/Twilio), web research and reminder notifications. WhatsApp is coming soon. |
+| **Chats** | Create, rename, pin, put in folders, archive, search. Chats sync across devices (Firestore). AI-written titles. |
+| **Install & offline** | Installable PWA. The app shell works offline, chats and Library read from the offline cache, and messages typed offline are sent when the network returns. |
 
 ## Languages
 
@@ -31,143 +39,149 @@ app falls back to the backend's activity log.
 | Hausa | ✓ | ✓ Eleven v3 / v4 |
 | Igbo | ✓ | ✗ not in ElevenLabs' TTS list yet, so best in text chat |
 
-The language picker sets `preferred_language` per session and sends a contextual update mid-session;
-"Auto" follows whatever the user speaks. Speech recognition quality for Yorùbá/Hausa/Igbo should be
-tested per voice and model; tone-marked text works best through the text chat.
+The language picker sets `preferred_language` per session and sends a contextual update
+mid-session. "Auto" follows whatever the user speaks.
 
 ## Why Pidgin (and Yorùbá, Hausa, Igbo)
 
 Nigerian Pidgin has 75M+ speakers and is one of the most widely spoken languages in West Africa.
-Voice AI barely serves it. Yet Nigerian small businesses already run on voice: WhatsApp voice notes,
-phone calls, "call me when you reach". A voice agent that understands *"abeg, remind me say I get meeting
-by 7"* fits how these businesses already work. They don't need to learn a form.
+Voice AI barely serves it. Yet Nigerian small businesses already run on voice: WhatsApp voice
+notes, phone calls, "call me when you reach". An assistant that understands *"abeg, remind me say I
+get meeting by 7"*, and can look at the price tag you're holding, fits how people already work.
 
 ## Architecture
 
 ```
-Voice → ElevenLabs Agent (ASR · LLM · TTS) → MCP / webhook tools → FastAPI → SQLite → React dashboard
-                                                                      └→ Resend (email)
+            ┌──────────── text / voice / live video (WebRTC) ────────────┐
+Browser PWA ┤                                                            ElevenLabs Agent (ASR · LLM · TTS)
+ (React)    └── Firestore (live listeners, offline cache) ◄──┐               │ webhook / MCP tools
+                                                             │               ▼
+                                                   FastAPI backend ── Claude research jobs (web search/fetch)
+                                                             ├── Google Drive/Sheets/Calendar · Resend · Termii
+                                                             └── Web Push scheduler (reminders)
 ```
 
 There's one tool registry (`backend/tools.py`) and three ways in:
 
 | Transport | Endpoint | Used by |
 |---|---|---|
+| ElevenLabs server tools (webhooks) | `POST /tools/{name}` | The ElevenLabs agent (default) |
 | MCP (streamable HTTP, stateless) | `POST /mcp` | ElevenLabs MCP integration, Claude Desktop, any MCP client |
-| ElevenLabs server tools (webhooks) | `POST /tools/{name}` | ElevenLabs agent (the default, simplest to wire) |
-| REST | `/api/sessions`, `/api/library/*`, `/api/chats/*` | The app (reads go straight to Firestore under security rules) |
+| REST | `/api/*` | The app. Reads go straight to Firestore under security rules |
 
-Every call, on any transport, is validated, executed, and written to `activity_log` with timing
-and success or failure. Full diagram and design notes: [docs/architecture.md](docs/architecture.md).
+Tool calls carry two credentials: a shared secret, and a short-lived signed **session token** bound
+to one user and one chat. The token is passed as a `secret__` dynamic variable, so it goes into the
+tool request header and never into the LLM prompt. Every call is validated, executed and logged to
+the user's activity log with timing. More detail: [docs/architecture.md](docs/architecture.md).
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `save_note` | Save a note or reminder; `remind_at` is ISO 8601. |
-| `list_notes` | List notes and reminders. |
-| `track_application` | Start tracking a job application (status defaults to `Applied`). |
-| `update_application_status` | Move an application along (Interview, Offer, Rejected…) by company name. |
-| `send_email` | Send a real email through Resend (or SMTP). |
-| `get_activity_log` | Recent tool calls with timestamps, success or failure, and duration. |
+| `save_note` / `list_notes` | Notes and reminders (`remind_at` ISO 8601, Lagos time). Reminders are pushed to your devices when due. |
+| `track_application` / `update_application_status` | Job applications, Applied → Interview → Offer… |
+| `send_email` / `send_sms` | Real email (Resend/SMTP) and SMS (Termii/Twilio, Nigerian numbers normalised, daily cap). Always confirmed first. |
+| `create_doc` / `create_sheet` / `create_slides` | Sabi writes the content; it's saved to your Google Drive (`drive.file` scope). |
+| `create_calendar_event` | Google Calendar, after confirmation. |
+| `end_of_day_report` | A digest of your day: reminders done, missed and tomorrow; notes; applications; messages; files. |
+| `research` | Starts a background web-research job (plan → search → read → products → summary). |
+| `look_at_camera` | Client tool: during live video, attaches the latest camera frames. |
+| `get_activity_log` | Recent tool calls with timing and success or failure. |
 
-The agent must **confirm before `send_email`**, must **never invent** addresses, dates, times or
-prices, and **does not place orders or buy anything**. If a tool fails, the backend returns
-`{"ok": false, "error": "..."}` and the agent says what went wrong. The failure also shows in red
-in the activity log.
+Sabi must **confirm before email, SMS and calendar events**, must **never invent** addresses, dates,
+times or prices, and **does not place orders or buy anything**. If a tool fails, the backend
+returns `{"ok": false, "error": "..."}` and Sabi explains it in plain words.
 
-## Latency notes
+## Performance
 
-- **Tool execution (server-side):** 1–2 ms for DB tools on SQLite, as measured in `activity_log.duration_ms`
-  and shown on the dashboard. `send_email` is bound by the Resend API.
-- **Dashboard freshness:** ≤ 2 s (it polls `/api/state`, one request for all four panels).
-- **Voice round-trip (end of speech → reply):** _TODO: fill in from ElevenLabs call history after the production test._
+- **First screen:** about 105 KB gzipped (React + Firebase Auth). Firestore, the voice SDK and
+  Markdown (about 414 KB) load lazily after sign-in and are precached by the service worker, so
+  repeat visits and offline launches are instant.
+- **Lighthouse (mobile, simulated slow 4G):** Performance 87 · Accessibility 100 · Best Practices
+  100 · SEO 100.
+- **Text replies:** first token in about 0.9 s (streamed).
+- **Live video:** about 1.6–2.1 s from the end of the question to the answer.
+- **Load test (SQLite baseline):** 47 rps at p95 14 ms with 50 users. The Firestore re-test is
+  in [the roadmap](docs/ROADMAP.md), Phase 7.
+
+## Install on your phone
+
+- **Android (Chrome):** open the site and tap **Install Sabi** in the sidebar (or ⋮ → Install app).
+- **iPhone (Safari):** Share → **Add to Home Screen**. On iOS, notifications only work in the
+  installed app.
+- Turn on **Reminder notifications** in Connectors.
+
+**A native Android / iOS app is coming soon.**
 
 ## Run locally
 
-**Backend** (Python 3.11+):
+Needs Python 3.11+, Node 20+, and the Firebase CLI (for the emulators).
 
 ```bash
+firebase emulators:start --only auth,firestore --project demo-sabi   # Firestore :8080, Auth :9099
+
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # add RESEND_API_KEY to send real email
+cp .env.example .env          # see the comments inside; everything optional has a safe default
+python ../scripts/gen_vapid.py >> .env   # web push keys (optional)
 uvicorn main:app --reload --port 8000
-```
 
-Smoke test:
-
-```bash
-# tool calls need the shared secret + a session token (the app mints one per conversation)
-curl -X POST localhost:8000/tools/save_note -H 'content-type: application/json' \
-  -H "x-sabi-secret: $TOOL_SECRET" -H "x-sabi-session: $SESSION_TOKEN" \
-  -d '{"text":"Restock pepper from Mile 12"}'
-```
-
-**Frontend:**
-
-```bash
-cd frontend
-cp .env.example .env          # VITE_API_URL, VITE_ELEVENLABS_AGENT_ID
+cd ../frontend
+cp .env.example .env          # VITE_API_URL, VITE_ELEVENLABS_AGENT_ID, VITE_USE_EMULATORS=true
 npm install && npm run dev    # http://localhost:5173
 ```
 
-**Agent:**
+**Agent** (ElevenLabs can't reach localhost, so tunnel first: `cloudflared tunnel --url localhost:8000`):
 
 ```bash
-# ElevenLabs can't reach localhost: deploy first, or tunnel (cloudflared tunnel --url localhost:8000)
-python scripts/create_agent.py --backend-url https://YOUR-API            # webhook tools
-python scripts/create_agent.py --backend-url https://YOUR-API --mode mcp # or as an MCP server
-python scripts/create_agent.py --print-only                              # just print prompt + schemas
+python scripts/create_agent.py --backend-url https://YOUR-TUNNEL-OR-API              # create
+python scripts/create_agent.py --backend-url https://YOUR-API --agent-id agent_xxx  # update in place
+python scripts/create_agent.py --print-only                                         # print prompt + schemas
 ```
 
-Then make the agent public in ElevenLabs (Agent → Security, or allowlist your Vercel domain)
-so the "Talk to Sabi" button can connect.
+**Tests:** `cd backend && .venv/bin/pytest` (56 tests against the emulators; Google, SMS, Claude
+and push are mocked).
 
 ## Deploy
 
-- **Backend → Render:** `render.yaml` is a blueprint (New → Blueprint → this repo). It
-  generates `TOOL_SECRET` and mounts a 1 GB disk at `/var/data` for SQLite. Persistent disks
-  need a paid instance; on the free tier, drop the `disk` block and SQLite resets on each deploy.
-  Set `RESEND_API_KEY`, `EMAIL_FROM`, and `CORS_ORIGINS=https://<your-app>.vercel.app`.
-- **Frontend → Vercel:** set the root directory to `frontend` and set `VITE_API_URL` and `VITE_ELEVENLABS_AGENT_ID`.
-- Re-run `scripts/create_agent.py --agent-id <id> --backend-url https://<render-url>` with the
-  production `TOOL_SECRET` in `backend/.env`.
+- **Backend → Render:** `render.yaml` is a blueprint. It generates `TOOL_SECRET` and
+  `SESSION_SIGNING_KEY`. Add the Firebase service-account JSON as a secret file, then set the
+  keys listed below.
+- **Frontend → Vercel:** set the root directory to `frontend`. Set `VITE_API_URL`,
+  `VITE_ELEVENLABS_AGENT_ID` and the `VITE_FIREBASE_*` config.
+- Re-run `scripts/create_agent.py --agent-id <id> --backend-url https://<render-url>`.
 
 ## Environment variables
 
-| Var | Where | Purpose |
-|---|---|---|
-| `ELEVENLABS_API_KEY` | `backend/.env` (script only) | Create/update the agent |
-| `ELEVENLABS_AGENT_ID` | `backend/.env` | Reference |
-| `RESEND_API_KEY` / `EMAIL_FROM` | backend | Email via Resend (or `SMTP_HOST/PORT/USER/PASS`) |
-| `DATABASE_URL` | backend | `sqlite:///./sabi.db` |
-| `TOOL_SECRET` | backend + agent tool headers | Auth for `/tools/*` and `/mcp` |
-| `CORS_ORIGINS` | backend | Comma-separated dashboard origins |
-| `SEED_EXAMPLES` | backend | Seed example rows (labelled "Example") when empty |
-| `VITE_API_URL`, `VITE_ELEVENLABS_AGENT_ID` | frontend | API base and agent for the voice button |
+| Var | Purpose |
+|---|---|
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_LLM` | Create or update the agent (script only) |
+| `FIREBASE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS` | Firestore and Auth (Admin SDK) |
+| `TOOL_SECRET`, `SESSION_SIGNING_KEY` | Tool-call auth |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Email |
+| `SMS_PROVIDER`, `TERMII_API_KEY`, `TERMII_SENDER_ID` | SMS |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` | Google Workspace |
+| `ANTHROPIC_API_KEY`, `RESEARCH_MODEL`, `TITLE_MODEL` | Research agent and chat titles |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Reminder push notifications |
+| `CORS_ORIGINS`, `PUBLIC_API_URL`, `FRONTEND_URL` | URLs |
 
 The repo holds no real keys, only `.env.example` files.
 
 ## Roadmap
 
-The active build plan (auth + Firestore, chats, Google Workspace, shopping search, camera, PWA, scale testing) is in [docs/ROADMAP.md](docs/ROADMAP.md).
-
-## What I'd build next
-
-- **WhatsApp integration:** talk to Sabi from voice notes. That's where Nigerians already are.
-- **Price alerts:** watch a product Sabi found and get pinged when it drops.
-- **Multi-business tenancy:** auth, one agent per business, their own menu and prices for the agent to quote.
-- **Yoruba, Igbo, Hausa:** plus code-switching between them and Pidgin mid-sentence.
-- **Reminder delivery:** a scheduler that actually calls or messages you at `remind_at`.
+The phase-by-phase build log and what's next (scale testing, deploy, native app) is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Repo layout
 
 ```
-backend/   main.py (FastAPI + webhooks + MCP mount) · mcp_server.py · tools.py · db.py
-frontend/  Vite + React + TS + Tailwind chat app (src/lib/useSabiChat.ts drives text/voice sessions)
-scripts/   create_agent.py — provisions the ElevenLabs agent + tools via API
-docs/      architecture.md
+backend/   main.py (API + webhooks + MCP) · tools.py · workspace_tools.py · research.py · push.py
+           google_workspace.py · builders.py · store.py (Firestore) · auth.py · tests/
+frontend/  Vite + React + TS + Tailwind PWA (src/lib/useSabiChat.ts drives text, voice and live video)
+scripts/   create_agent.py (provisions the ElevenLabs agent and tools) · gen_vapid.py
+loadtest/  loadgen.py · locustfile.py · results/
+docs/      ROADMAP.md · architecture.md
 ```
 
 Built by Samuel Emeka (UNILAG EEE) for an ElevenLabs Full-Stack Engineer application.

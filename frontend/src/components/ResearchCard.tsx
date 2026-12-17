@@ -2,7 +2,7 @@ import { doc, onSnapshot, Timestamp } from 'firebase/firestore'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useChatActions } from '../lib/chatActions'
-import { db } from '../lib/firebase'
+import { db } from '../lib/db'
 import type { Product, ResearchJob } from '../types'
 import { Markdown } from './Markdown'
 

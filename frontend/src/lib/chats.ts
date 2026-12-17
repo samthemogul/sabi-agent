@@ -21,7 +21,7 @@ import {
   type DocumentData,
 } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
-import { db } from './firebase'
+import { db } from './db'
 
 export interface Chat {
   id: string

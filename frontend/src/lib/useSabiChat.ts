@@ -3,7 +3,7 @@ import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { appendMessage, useMessages, type Chat, type ChatItem, type NewChatItem } from './chats'
-import { db } from './firebase'
+import { db } from './db'
 import type { ResearchJob } from '../types'
 import type { Camera } from './useCamera'
 import { languageByCode, type LanguageCode } from './languages'
@@ -13,6 +13,34 @@ export type { ChatItem } from './chats'
 export const AGENT_ID = (import.meta.env.VITE_ELEVENLABS_AGENT_ID as string | undefined) || undefined
 
 export type Mode = 'idle' | 'text' | 'voice'
+
+/** Messages typed offline, per user and chat (localStorage, so they survive closing the app). */
+const outbox = {
+  key: (uid: string) => `sabi.outbox.${uid}`,
+  read(uid: string): { chat: string; text: string }[] {
+    try {
+      return JSON.parse(localStorage.getItem(this.key(uid)) ?? '[]')
+    } catch {
+      return []
+    }
+  },
+  write(uid: string, items: { chat: string; text: string }[]) {
+    try {
+      localStorage.setItem(this.key(uid), JSON.stringify(items.slice(-50)))
+    } catch {
+      /* storage full or blocked: the message is still saved in the chat */
+    }
+  },
+  add(uid: string, chat: string, text: string) {
+    this.write(uid, [...this.read(uid), { chat, text }])
+  },
+  take(uid: string, chat: string): string[] {
+    const all = this.read(uid)
+    const mine = all.filter((m) => m.chat === chat)
+    if (mine.length) this.write(uid, all.filter((m) => m.chat !== chat))
+    return mine.map((m) => m.text)
+  },
+}
 
 /** Tools that are plumbing, not actions the user cares about: never shown as cards. */
 const HIDDEN_TOOLS = new Set(['look_at_camera'])
@@ -356,16 +384,10 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
     }
   }, [chatId])
 
-  const send = useCallback(
-    (raw: string) => {
-      const text = raw.trim()
-      if (!text) return
-      if (!AGENT_ID) {
-        notify('The agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).')
-        return
-      }
+  /** Hand a (already saved) user message to Sabi: over the open session, or by opening one. */
+  const deliver = useCallback(
+    (text: string) => {
       recentSent.current = [...recentSent.current.slice(-9), text]
-      write({ kind: 'text', role: 'user', text, via: 'text' }, chatId)
       setWaiting(true)
       if (conversation.status === 'connected' && sessionChat.current === chatId) {
         conversation.sendUserMessage(text)
@@ -380,10 +402,45 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
         if (conversation.status !== 'connecting') void open('text')
       }
     },
-    [conversation, open, write, notify, chatId],
+    [conversation, open, chatId],
   )
 
+  const send = useCallback(
+    (raw: string) => {
+      const text = raw.trim()
+      if (!text) return
+      if (!AGENT_ID) {
+        notify('The agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).')
+        return
+      }
+      // Firestore queues the write offline, so the message shows (and syncs) either way.
+      write({ kind: 'text', role: 'user', text, via: 'text' }, chatId)
+      if (!navigator.onLine) {
+        outbox.add(userId, chatId, text)
+        notify('You’re offline. Sabi go answer as soon as network come back.', 'info')
+        return
+      }
+      deliver(text)
+    },
+    [deliver, write, notify, chatId, userId],
+  )
+
+  // Back online (or reopening a chat later): send whatever was typed offline in this chat.
+  useEffect(() => {
+    const flush = () => {
+      if (!navigator.onLine) return
+      for (const text of outbox.take(userId, chatId)) deliver(text)
+    }
+    flush()
+    window.addEventListener('online', flush)
+    return () => window.removeEventListener('online', flush)
+  }, [userId, chatId, deliver])
+
   const startVoice = useCallback(async () => {
+    if (!navigator.onLine) {
+      notify('You’re offline. Voice needs network; you fit type and Sabi go answer later.', 'info')
+      return
+    }
     if (!AGENT_ID) {
       notify('The agent isn’t configured yet (VITE_ELEVENLABS_AGENT_ID).')
       return
@@ -428,6 +485,10 @@ export function useSabiChat(userId: string, chatId: string, chat: Chat | undefin
 
   /** Live video call: full-screen camera + voice. Sabi watches while you talk. */
   const startLive = useCallback(async () => {
+    if (!navigator.onLine) {
+      notify('You’re offline. Live video needs network.', 'info')
+      return
+    }
     if (!(await cameraRef.current.start())) return
     liveRef.current = true
     setVideoOn(true)

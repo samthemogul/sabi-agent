@@ -1,6 +1,6 @@
 import { collection, limit, onSnapshot, orderBy, query, Timestamp, type DocumentData } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
-import { db } from './firebase'
+import { db } from './db'
 
 function plain(data: DocumentData): DocumentData {
   const out: DocumentData = {}

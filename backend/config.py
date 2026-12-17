@@ -64,6 +64,12 @@ class Settings:
     research_daily_limit: int = int(os.getenv("RESEARCH_DAILY_LIMIT", "15"))  # per user: research costs real money
     title_model: str = os.getenv("TITLE_MODEL", "claude-opus-5-5")
 
+    # Web push (Phase 6). Generate once: python scripts/gen_vapid.py
+    vapid_public_key: str = os.getenv("VAPID_PUBLIC_KEY", "")
+    vapid_private_key: str = os.getenv("VAPID_PRIVATE_KEY", "")
+    vapid_subject: str = os.getenv("VAPID_SUBJECT", "mailto:noreply@sabi.invalid")  # mailto: or https: URL
+    push_scheduler: bool = os.getenv("PUSH_SCHEDULER", "on").lower() != "off"
+
     # Query bounds: no endpoint ever returns an unbounded list.
     default_page_size: int = 25
     max_page_size: int = 100

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { groupChats, renameChat, searchChats, setArchived, setFolder, setPinned, type Chat } from '../lib/chats'
+import { InstallCard } from './InstallCard'
 
 interface Props {
   uid: string
@@ -117,6 +118,7 @@ export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, 
             )
           )}
         </nav>
+        <InstallCard />
       </aside>
     </>
   )

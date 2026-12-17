@@ -1,12 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
 
-export function SignIn() {
+export function SignIn({ onIntent }: { onIntent?: () => void }) {
   const { signIn } = useAuth()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Fetch the chat app once the page is idle, unless the user is saving data (then on tap).
+  useEffect(() => {
+    if (!onIntent) return
+    const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return
+    let idle = 0
+    const t = window.setTimeout(() => {
+      idle = window.requestIdleCallback ? window.requestIdleCallback(onIntent, { timeout: 5000 }) : window.setTimeout(onIntent, 0)
+    }, 3500)
+    return () => {
+      window.clearTimeout(t)
+      if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle)
+    }
+  }, [onIntent])
+
   async function go() {
+    onIntent?.()
     setBusy(true)
     setError(null)
     try {

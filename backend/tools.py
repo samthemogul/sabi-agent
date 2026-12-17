@@ -80,6 +80,10 @@ class SendEmailInput(BaseModel):
 
 async def save_note(s: UserStore, a: SaveNoteInput, ctx: dict[str, Any]) -> dict[str, Any]:
     note = await s.add("notes", {"text": a.text, "remindAt": a.remind_at, "done": False, "chatId": ctx.get("chat_id")})
+    if a.remind_at:
+        import push  # noqa: PLC0415 - avoids a config import cycle at module load
+
+        await push.schedule_reminder(s.uid, note["id"], a.text, a.remind_at)
     return {"note_id": note["id"], "text": a.text, "remind_at": a.remind_at}
 
 
@@ -335,6 +339,14 @@ async def edit_library_item(store: UserStore, collection: str, item_id: str, cha
     if not clean:
         raise ToolError("Nothing to change")
     try:
-        return to_json(await store.update(collection, item_id, clean))
+        updated = to_json(await store.update(collection, item_id, clean))
     except LookupError as exc:
         raise ToolError(str(exc)) from exc
+    if collection == "notes" and "done" in clean and updated.get("remindAt"):
+        import push  # noqa: PLC0415
+
+        if clean["done"]:
+            await push.cancel_reminder(store.uid, item_id)
+        else:
+            await push.schedule_reminder(store.uid, item_id, updated.get("text", ""), updated["remindAt"])
+    return updated
