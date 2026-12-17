@@ -127,7 +127,7 @@ function ChatAppInner({ userId }: { userId: string }) {
 
   return (
     <div className="flex h-dvh">
-      {chat.videoOn && <LiveView chat={chat} camera={camera} />}
+      {chat.videoOn && <LiveView chat={chat} camera={camera} uid={userId} />}
       <Sidebar
         uid={userId}
         chats={chats}
@@ -142,7 +142,7 @@ function ChatAppInner({ userId }: { userId: string }) {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-stone-200/70 bg-stone-50/80 backdrop-blur dark:border-stone-800/70 dark:bg-stone-950/80">
+        <header className="sticky top-0 z-20 glass border-b border-stone-200/70 dark:border-white/10">
           <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
             <IconButton label="Open chats" onClick={() => setSidebar(true)} className="lg:hidden">
               <path d="M4 6h16M4 12h16M4 18h16" />
@@ -243,7 +243,7 @@ function AccountMenu() {
         {user.photoURL ? <img src={user.photoURL} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initial}
       </button>
       {open && (
-        <div className="absolute right-0 top-10 z-30 w-60 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl dark:border-stone-800 dark:bg-stone-900">
+        <div className="absolute right-0 top-10 z-30 w-60 rounded-2xl border border-stone-200 bg-white/80 p-2 shadow-xl dark:border-white/10 dark:bg-ink-900/70">
           <div className="px-3 py-2">
             <p className="truncate text-sm font-medium">{user.displayName || 'Signed in'}</p>
             <p className="truncate text-xs text-stone-500">{user.email}</p>

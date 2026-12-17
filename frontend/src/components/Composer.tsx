@@ -32,7 +32,7 @@ export function Composer({ chat, camera }: { chat: SabiChat; camera: Camera }) {
         </p>
       )}
       {voice && <VoiceBar chat={chat} />}
-      <div className="flex items-end gap-2 rounded-[28px] border border-stone-200 bg-white p-2 pl-5 shadow-lg shadow-stone-900/5 focus-within:border-brand-500/60 dark:border-stone-800 dark:bg-stone-900">
+      <div className="flex items-end gap-2 glass rounded-[28px] border border-stone-200/80 p-2 pl-5 shadow-lg shadow-stone-900/5 transition focus-within:border-brand-500/60 focus-within:glow dark:border-white/10 dark:bg-ink-900/70">
         <textarea
           ref={ref}
           rows={1}
@@ -73,7 +73,7 @@ export function Composer({ chat, camera }: { chat: SabiChat; camera: Camera }) {
               className={`grid size-11 shrink-0 place-items-center rounded-full transition ${
                 chat.replying
                   ? 'text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-white'
-                  : 'bg-stone-900 text-white hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200'
+                  : 'brand-grad glow'
               }`}
             >
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -96,7 +96,7 @@ export function Composer({ chat, camera }: { chat: SabiChat; camera: Camera }) {
           </button>
         ) : (
           text.trim() && (
-            <button onClick={submit} aria-label="Send" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700">
+            <button onClick={submit} aria-label="Send" className="brand-grad glow grid size-11 shrink-0 place-items-center rounded-full transition">
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 19V5M5 12l7-7 7 7" />
               </svg>

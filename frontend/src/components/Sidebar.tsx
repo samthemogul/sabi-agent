@@ -33,26 +33,26 @@ export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, 
       <div onClick={onClose} className={`fixed inset-0 z-30 bg-stone-950/40 transition-opacity lg:hidden ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
       <aside
         aria-label="Chats"
-        className={`fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-xs flex-col border-r border-stone-200 bg-stone-100 transition-transform duration-300 lg:static lg:z-auto lg:w-72 lg:max-w-none lg:translate-x-0 dark:border-stone-800 dark:bg-stone-900 ${
-          open ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-xs flex-col glass border-r border-stone-200/70 transition-[transform,visibility] duration-300 lg:visible lg:static lg:z-auto lg:w-72 lg:max-w-none lg:translate-x-0 dark:border-white/10 dark:bg-ink-900/70 ${
+          open ? 'visible translate-x-0' : 'invisible -translate-x-full'
         }`}
       >
         <div className="flex items-center gap-2 px-3 pb-2 pt-3">
           <img src="/favicon.svg" alt="" className="size-7 rounded-lg" />
-          <span className="font-semibold tracking-tight">Sabi</span>
+          <span className="font-display text-lg font-semibold">Sabi</span>
           <button
             onClick={() => {
               onNew()
               onClose()
             }}
-            className="ml-auto flex items-center gap-1.5 rounded-full bg-stone-900 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-stone-700 dark:bg-white dark:text-stone-900 dark:hover:bg-stone-200"
+            className="brand-grad glow ml-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition"
           >
             <Icon d="M12 5v14M5 12h14" className="size-4" /> New chat
           </button>
         </div>
 
         <div className="px-3 pb-2">
-          <label className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-stone-200 focus-within:ring-brand-500 dark:bg-stone-950 dark:ring-stone-800">
+          <label className="flex items-center gap-2 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-stone-200 focus-within:ring-brand-500 dark:bg-ink-950 dark:ring-white/10">
             <Icon d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-3.5-3.5" className="size-4 text-stone-400" />
             <input
               value={q}
@@ -80,7 +80,7 @@ export function Sidebar({ uid, chats, activeId, open, onClose, onSelect, onNew, 
               }}
               aria-current={page === key ? 'page' : undefined}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                page === key ? 'bg-white shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
+                page === key ? 'bg-white/80 shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
               }`}
             >
               <Icon d={d} className="size-4" />
@@ -180,14 +180,14 @@ function Row({ uid, chat, active, folders, onSelect, onDelete, snippet }: {
           }}
           maxLength={120}
           aria-label="Chat title"
-          className="w-full rounded-lg bg-white px-3 py-2 text-sm outline-none ring-2 ring-brand-500 dark:bg-stone-950"
+          className="w-full rounded-lg bg-white/80 px-3 py-2 text-sm outline-none ring-2 ring-brand-500 dark:bg-ink-950"
         />
       ) : (
         <button
           onClick={() => onSelect(chat.id)}
           aria-current={active ? 'page' : undefined}
           className={`block w-full rounded-lg py-2 pl-3 pr-9 text-left text-sm transition ${
-            active ? 'bg-white font-medium shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
+            active ? 'bg-white/80 font-medium shadow-sm dark:bg-stone-800' : 'hover:bg-stone-200/70 dark:hover:bg-stone-800/60'
           }`}
         >
           <span className="block truncate">{chat.title}</span>
@@ -260,7 +260,7 @@ function ChatMenu({ chat, folders, onClose, onRename, onPin, onArchive, onFolder
   }
 
   return (
-    <div ref={ref} role="menu" className="absolute right-1 top-9 z-50 w-56 rounded-xl border border-stone-200 bg-white p-1 text-sm shadow-xl dark:border-stone-700 dark:bg-stone-900">
+    <div ref={ref} role="menu" className="absolute right-1 top-9 z-50 w-56 rounded-xl border border-stone-200 bg-white/80 p-1 text-sm shadow-xl dark:border-stone-700 dark:bg-ink-900/70">
       {!folderMode ? (
         <>
           <MenuItem onClick={act(onRename)} icon="M4 20h4L19 9l-4-4L4 16v4z">Rename</MenuItem>

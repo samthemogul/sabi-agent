@@ -38,14 +38,14 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
         if (item.kind === 'tool' && item.tool === 'look_at_camera') return null // saved by older builds
         if (item.kind === 'pending') {
           return (
-            <div key={item.id} className="flex min-w-0 sm:pl-10">
+            <div key={item.id} data-call-id={item.id.replace(/^pending-/, '')} className="flex min-w-0 scroll-mt-24 sm:pl-10">
               <PendingToolCard tool={item.tool} />
             </div>
           )
         }
         if (item.kind === 'tool') {
           return (
-            <div key={item.id} className="flex min-w-0 sm:pl-10">
+            <div key={item.id} data-call-id={item.callId} className="flex min-w-0 scroll-mt-24 sm:pl-10">
               <ToolCard item={item} />
             </div>
           )
@@ -57,8 +57,8 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
             <div
               className={`max-w-[85%] min-w-0 break-words rounded-3xl px-4 py-2.5 leading-relaxed ${mine ? 'whitespace-pre-wrap' : ''} ${
                 mine
-                  ? 'rounded-br-lg bg-brand-600 text-white'
-                  : 'rounded-bl-lg bg-white text-stone-900 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:text-stone-100 dark:ring-stone-800'
+                  ? 'brand-grad rounded-br-lg shadow-[0_6px_24px_-10px_rgb(18_160_92/0.7)]'
+                  : 'rounded-bl-lg bg-white/80 text-stone-900 shadow-sm ring-1 ring-stone-200/70 dark:bg-ink-900/70 dark:text-stone-100 dark:ring-white/10'
               }`}
             >
               {mine ? item.text : <Markdown text={item.text} />}
@@ -70,7 +70,7 @@ export function Messages({ items, waiting }: { items: ChatItem[]; waiting: boole
       {waiting && last?.kind !== 'pending' && (
         <div className="flex items-end gap-2">
           <Avatar />
-          <div className="flex gap-1 rounded-3xl rounded-bl-lg bg-white px-4 py-3.5 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:ring-stone-800" aria-label="Sabi is typing">
+          <div className="flex gap-1 rounded-3xl rounded-bl-lg bg-white/80 px-4 py-3.5 shadow-sm ring-1 ring-stone-200/70 dark:bg-ink-900/70 dark:ring-white/10" aria-label="Sabi is typing">
             {[0, 150, 300].map((d) => (
               <span key={d} className="size-1.5 animate-bounce rounded-full bg-stone-400" style={{ animationDelay: `${d}ms` }} />
             ))}

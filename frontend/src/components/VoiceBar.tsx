@@ -43,7 +43,7 @@ export function VoiceBar({ chat }: { chat: SabiChat }) {
       <button
         onClick={() => chat.setMuted(!chat.isMuted)}
         aria-label={chat.isMuted ? 'Unmute' : 'Mute'}
-        className={`grid size-10 place-items-center rounded-full transition ${chat.isMuted ? 'bg-white text-stone-900' : 'bg-white/10 hover:bg-white/20'}`}
+        className={`grid size-10 place-items-center rounded-full transition ${chat.isMuted ? 'bg-white/80 text-stone-900' : 'bg-white/10 hover:bg-white/20'}`}
       >
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <rect x="9" y="3" width="6" height="11" rx="3" />

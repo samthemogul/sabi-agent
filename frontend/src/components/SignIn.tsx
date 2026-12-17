@@ -37,19 +37,26 @@ export function SignIn({ onIntent }: { onIntent?: () => void }) {
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-      <div className="relative">
-        <div className="absolute inset-0 rounded-full bg-brand-500/30 blur-2xl" />
-        <img src="/favicon.svg" alt="" className="relative size-20 rounded-3xl" />
+      <div className="relative grid size-28 place-items-center">
+        <div className="orb absolute inset-0" aria-hidden />
+        <img src="/favicon.svg" alt="" className="relative size-14 rounded-2xl ring-2 ring-white/60" />
       </div>
-      <h1 className="mt-8 text-4xl font-semibold tracking-tight">Sabi</h1>
-      <p className="mt-2 text-lg text-brand-600 dark:text-brand-500">Talk am, Sabi go do am.</p>
+      <h1 className="font-display text-grad mt-8 text-5xl font-bold">Sabi</h1>
+      <p className="font-display mt-2 text-xl text-stone-700 dark:text-stone-200">Talk am, Sabi go do am.</p>
       <p className="mt-4 max-w-sm text-stone-500 dark:text-stone-400">
-        Your assistant for notes, reminders, applications and everyday hustle. In Pidgin, English, Yorùbá, Hausa or Igbo.
+        Your AI for the everyday hustle: notes and reminders, research, Google Docs, live video and more. In Pidgin, English, Yorùbá, Hausa or Igbo.
       </p>
+      <div className="mt-5 flex flex-wrap justify-center gap-1.5 text-[11px] font-medium">
+        {['Pidgin', 'English', 'Yorùbá', 'Hausa', 'Igbo'].map((l) => (
+          <span key={l} className="rounded-full border border-brand-600/25 bg-brand-50/70 px-2.5 py-1 text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-100">
+            {l}
+          </span>
+        ))}
+      </div>
       <button
         onClick={go}
         disabled={busy}
-        className="mt-10 flex cursor-pointer items-center gap-3 rounded-full bg-stone-900 px-6 py-3 font-medium text-white shadow-sm transition hover:bg-stone-800 hover:shadow-md disabled:cursor-wait disabled:opacity-60 dark:bg-white/10 dark:ring-1 dark:ring-white/15 dark:hover:bg-white/15"
+        className="brand-grad glow mt-10 flex cursor-pointer items-center gap-3 rounded-full px-6 py-3 font-medium transition disabled:cursor-wait disabled:opacity-60"
       >
         <svg viewBox="0 0 48 48" className="size-5" aria-hidden>
           <path fill="currentColor" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />

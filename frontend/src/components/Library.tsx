@@ -90,11 +90,11 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Library</h1>
+          <h1 className="font-display text-2xl font-semibold sm:text-3xl">Library</h1>
           <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">Everything Sabi don save for you, in one place.</p>
         </div>
         {tab !== 'activity' && (
-          <label className="flex w-full items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-stone-200 focus-within:ring-brand-500 sm:w-64 dark:bg-stone-900 dark:ring-stone-800">
+          <label className="flex w-full items-center gap-2 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-stone-200 focus-within:ring-brand-500 sm:w-64 dark:bg-ink-900/70 dark:ring-white/10">
             <svg viewBox="0 0 24 24" className="size-4 text-stone-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-3.5-3.5" />
             </svg>
@@ -103,7 +103,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
         )}
       </div>
 
-      <nav role="tablist" className="mt-6 flex gap-1 overflow-x-auto border-b border-stone-200 dark:border-stone-800">
+      <nav role="tablist" data-scroll-x className="no-scrollbar mt-6 flex gap-1 overflow-x-auto border-b border-stone-200 dark:border-white/10">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -129,7 +129,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
               {!q && <>Tell Sabi “write am down…”, or ask it to make a doc, sheet or slides. Everything lands here.</>}
             </Empty>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {docRows.map((d) => (
                 <Card key={d.id} fresh={isRecent(d.createdAt)} href={d.url} label={`Open ${d.title} in ${KIND[d.kind ?? 'doc'].app}`}>
                   <div className="pointer-events-none flex items-start gap-3">
@@ -148,7 +148,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
               ))}
               {plainNotes.map((n) => (
                 <Card key={n.id} fresh={isRecent(n.createdAt)}>
-                  <p className="whitespace-pre-wrap leading-relaxed">{n.text}</p>
+                  <p className="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{n.text}</p>
                   <Footer createdAt={n.createdAt} chatId={n.chatId} onOpenChat={onOpenChat}>
                     <TrashButton label="Delete note" onClick={() => remove('notes', n.id, 'Note')} />
                   </Footer>
@@ -179,7 +179,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
               {jobs.map((j) => {
                 const open = openJob === j.id
                 return (
-                  <li key={j.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+                  <li key={j.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white/80 dark:border-white/10 dark:bg-ink-900/70">
                     <button onClick={() => setOpenJob(open ? null : j.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
                       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-stone-100 dark:bg-stone-800">🔎</span>
                       <div className="min-w-0 flex-1">
@@ -194,7 +194,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
                       <span className="text-stone-400">{open ? '▴' : '▾'}</span>
                     </button>
                     {open && (
-                      <div className="border-t border-stone-100 dark:border-stone-800">
+                      <div className="border-t border-stone-100 dark:border-white/10">
                         {j.products.length > 0 && (
                           <div className="flex snap-x gap-3 overflow-x-auto bg-stone-50/60 px-4 py-3 dark:bg-stone-950/40">
                             {j.products.map((p) => (
@@ -228,7 +228,7 @@ export function Library({ uid, onOpenChat }: { uid: string; onOpenChat: (chatId:
               {!q && <>Tell Sabi “track my application to…” and follow it from Applied to Offer.</>}
             </Empty>
           ) : (
-            <ul className="divide-y divide-stone-200 overflow-hidden rounded-2xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+            <ul className="divide-y divide-stone-200 overflow-hidden rounded-2xl border border-stone-200 bg-white/80 dark:divide-white/10 dark:border-white/10 dark:bg-ink-900/70">
               {apps.map((a) => (
                 <li key={a.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${isRecent(a.updatedAt) ? 'flash-in' : ''}`}>
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-stone-100 text-sm font-semibold dark:bg-stone-800">{a.company[0]?.toUpperCase()}</span>
@@ -302,7 +302,7 @@ function ReminderList({ title, items, muted, onToggle, onDelete, onOpenChat }: {
       <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-stone-500">{title}</h2>
       <ul className="space-y-2">
         {sorted.map((n) => (
-          <li key={n.id} className={`flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 dark:border-stone-800 dark:bg-stone-900 ${isRecent(n.createdAt) ? 'flash-in' : ''}`}>
+          <li key={n.id} className={`flex items-start gap-3 rounded-2xl border border-stone-200 bg-white/80 px-4 py-3 dark:border-white/10 dark:bg-ink-900/70 ${isRecent(n.createdAt) ? 'flash-in' : ''}`}>
             <button
               onClick={() => onToggle(n)}
               role="checkbox"
@@ -340,7 +340,7 @@ function ReminderList({ title, items, muted, onToggle, onDelete, onOpenChat }: {
 function Card({ children, fresh, href, label }: { children: ReactNode; fresh?: boolean; href?: string; label?: string }) {
   return (
     <div
-      className={`group relative flex flex-col justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 ${fresh ? 'flash-in' : ''} ${
+      className={`group relative flex min-w-0 flex-col justify-between gap-3 rounded-2xl [overflow-wrap:anywhere] border border-stone-200 bg-white/80 p-4 dark:border-white/10 dark:bg-ink-900/70 ${fresh ? 'flash-in' : ''} ${
         href ? 'transition hover:border-stone-300 hover:shadow-sm dark:hover:border-stone-700' : ''
       }`}
     >

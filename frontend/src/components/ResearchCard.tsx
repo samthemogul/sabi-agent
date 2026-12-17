@@ -14,7 +14,7 @@ function toPlain(d: Record<string, unknown>): Record<string, unknown> {
   return out
 }
 
-function useResearchJob(uid: string | undefined, jobId: string | undefined) {
+export function useResearchJob(uid: string | undefined, jobId: string | undefined) {
   const [job, setJob] = useState<ResearchJob | null>(null)
   const [missing, setMissing] = useState(false)
   useEffect(() => {
@@ -59,7 +59,7 @@ export function ProductCard({ p }: { p: Product }) {
       target="_blank"
       rel="noreferrer noopener"
       aria-label={`${p.title}, ${p.priceNgn ? naira(p.priceNgn) : (p.priceText ?? '')} on ${p.store}`}
-      className="group flex w-48 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-md dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700"
+      className="group flex w-48 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white/80 transition hover:border-stone-300 hover:shadow-md dark:border-white/10 dark:bg-ink-900/70 dark:hover:border-stone-700"
     >
       <div className="grid aspect-square place-items-center bg-stone-50 dark:bg-stone-800/60">
         {imgOk ? (
@@ -120,8 +120,8 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
   const title = running ? 'Researching…' : status === 'done' ? 'Research' : status === 'cancelled' ? 'Research stopped' : 'Research didn’t finish'
 
   return (
-    <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-stone-200 bg-white text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900">
-      <div className="flex items-start gap-3 border-b border-stone-100 px-4 py-3 dark:border-stone-800">
+    <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-stone-200 bg-white/80 text-sm shadow-sm dark:border-white/10 dark:bg-ink-900/70">
+      <div className="flex items-start gap-3 border-b border-stone-100 px-4 py-3 dark:border-white/10">
         <span className={`grid size-8 shrink-0 place-items-center rounded-full ${running ? 'bg-brand-50 dark:bg-brand-700/25' : 'bg-stone-100 dark:bg-stone-800'}`}>{running ? <span className="size-4 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" /> : '🔎'}</span>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-brand-700 dark:text-brand-500">{title}</p>
@@ -204,7 +204,7 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
       )}
 
       {job.products.length > 0 && (
-        <div className="flex snap-x gap-3 overflow-x-auto border-t border-stone-100 bg-stone-50/60 px-4 py-3 dark:border-stone-800 dark:bg-stone-950/40">
+        <div className="flex snap-x gap-3 overflow-x-auto border-t border-stone-100 bg-stone-50/60 px-4 py-3 dark:border-white/10 dark:bg-stone-950/40">
           {job.products.map((p) => (
             <ProductCard key={p.url} p={p} />
           ))}
@@ -212,13 +212,13 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
       )}
 
       {job.summary && status === 'done' && (
-        <div className="border-t border-stone-100 px-4 py-3 leading-relaxed dark:border-stone-800">
+        <div className="border-t border-stone-100 px-4 py-3 leading-relaxed dark:border-white/10">
           <Markdown text={job.summary} />
         </div>
       )}
 
       {job.choices && status === 'done' && (
-        <div className="border-t border-stone-100 px-4 py-3 dark:border-stone-800">
+        <div className="border-t border-stone-100 px-4 py-3 dark:border-white/10">
           <p className="mb-2 text-xs font-medium text-stone-600 dark:text-stone-300">{job.choices.question}</p>
           <div className="flex flex-wrap gap-2">
             {job.choices.options.map((o) => (
@@ -243,7 +243,7 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
       )}
 
       {(status === 'failed' || status === 'cancelled') && (
-        <p className="border-t border-stone-100 px-4 py-3 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+        <p className="border-t border-stone-100 px-4 py-3 text-xs text-stone-500 dark:border-white/10 dark:text-stone-400">
           {stale ? 'This research stopped unexpectedly. Ask again to retry.' : status === 'cancelled' ? 'You stopped this research.' : job.error}
         </p>
       )}
@@ -253,7 +253,7 @@ export function ResearchCard({ jobId }: { jobId?: string }) {
 
 function Shell({ title, icon, sub, busy }: { title: string; icon: string; sub?: string; busy?: boolean }) {
   return (
-    <div className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm dark:border-stone-800 dark:bg-stone-900">
+    <div className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-stone-200 bg-white/80 px-4 py-3 text-sm dark:border-white/10 dark:bg-ink-900/70">
       {busy ? <span className="size-4 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" /> : <span>{icon}</span>}
       <div>
         <p className="font-medium">{title}</p>

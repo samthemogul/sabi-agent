@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Camera } from '../lib/useCamera'
 import type { SabiChat } from '../lib/useSabiChat'
-import { PENDING } from './ToolCard'
+import type { ChatItem } from '../lib/chats'
+import { useResearchJob } from './ResearchCard'
+import { META, PENDING } from './ToolCard'
 
 /**
  * Live video call with Sabi: the camera fills the screen and you just talk. While you speak, the
  * app keeps the last second or two of video uploaded; when your question needs eyes, Sabi looks.
  */
-export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
+export function LiveView({ chat, camera, uid }: { chat: SabiChat; camera: Camera; uid: string }) {
   const [since] = useState(() => Date.now())
   const ring = useRef<HTMLDivElement>(null)
   const connected = chat.status === 'connected'
@@ -46,7 +48,27 @@ export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
     return () => cancelAnimationFrame(raf)
   }, [chat])
 
-  const working = [...chat.items].reverse().find((i) => i.kind === 'pending')
+  // The latest action Sabi took during this call (running or finished), shown as a card.
+  const action = useMemo(() => {
+    for (let k = chat.items.length - 1; k >= 0; k--) {
+      const i = chat.items[k]
+      if ((i.kind === 'pending' || i.kind === 'tool') && (!i.createdAt || i.createdAt.getTime() >= since - 1000)) return i
+    }
+    return undefined
+  }, [chat.items, since])
+  const [dismissed, setDismissed] = useState<string | null>(null)
+
+  /** Close the camera (the voice call carries on) and show that action in the chat. */
+  const openInChat = (callId: string) => {
+    chat.stopLive(false)
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`)
+      if (!el) return
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el.classList.add('flash-in')
+      window.setTimeout(() => el.classList.remove('flash-in'), 2500)
+    }, 350)
+  }
   const status = !connected ? 'Connecting…' : chat.isSpeaking ? 'Sabi dey talk' : chat.isMuted ? 'Mic muted' : 'Sabi dey watch & listen'
 
   return (
@@ -73,15 +95,16 @@ export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
         </button>
       </div>
 
+      {/* What Sabi is doing (or just did): tap to see it in the chat */}
+      {action && dismissed !== action.id && (
+        <div className="absolute inset-x-0 top-[calc(max(env(safe-area-inset-top),1rem)+3.5rem)] flex justify-center px-4">
+          <LiveActionCard uid={uid} item={action} onOpen={openInChat} onDismiss={() => setDismissed(action.id)} />
+        </div>
+      )}
+
       {/* Bottom: captions + controls */}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pb-[max(env(safe-area-inset-bottom),1.25rem)] pt-16">
         <div className="mx-auto max-w-xl space-y-2 text-center" aria-live="polite">
-          {working?.kind === 'pending' && (
-            <p className="mx-auto flex w-fit items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-medium backdrop-blur">
-              <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              {PENDING[working.tool] ?? 'Working on it…'}
-            </p>
-          )}
           {you && <p className="line-clamp-2 text-sm text-white/70">{you}</p>}
           {sabi && <p className="line-clamp-4 text-lg font-medium leading-snug drop-shadow">{sabi.replace(/[*_#`|>]/g, '')}</p>}
         </div>
@@ -94,7 +117,8 @@ export function LiveView({ chat, camera }: { chat: SabiChat; camera: Camera }) {
 
           <div className="relative grid size-20 place-items-center">
             <div ref={ring} className="absolute inset-0 rounded-full bg-brand-500/60 blur-md" />
-            <img src="/favicon.svg" alt="" className="relative size-14 rounded-full ring-2 ring-white/70" />
+            <div className="orb absolute inset-2" aria-hidden />
+            <img src="/favicon.svg" alt="" className="relative size-10 rounded-xl ring-2 ring-white/70" />
           </div>
 
           <Round label={chat.isMuted ? 'Unmute mic' : 'Mute mic'} onClick={() => chat.setMuted(!chat.isMuted)} active={chat.isMuted}>
@@ -124,11 +148,62 @@ function Round({ label, onClick, children, disabled, active }: { label: string; 
       disabled={disabled}
       aria-label={label}
       title={label}
-      className={`grid size-12 place-items-center rounded-full backdrop-blur transition disabled:opacity-30 ${active ? 'bg-white text-stone-900' : 'bg-white/15 hover:bg-white/25'}`}
+      className={`grid size-12 place-items-center rounded-full backdrop-blur transition disabled:opacity-30 ${active ? 'bg-white/80 text-stone-900' : 'bg-white/15 hover:bg-white/25'}`}
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {children}
       </svg>
     </button>
+  )
+}
+
+type ActionItem = Extract<ChatItem, { kind: 'pending' } | { kind: 'tool' }>
+
+const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined)
+
+/** Glass card over the video: what Sabi is doing (with research steps), then the result. */
+function LiveActionCard({ uid, item, onOpen, onDismiss }: { uid: string; item: ActionItem; onOpen: (callId: string) => void; onDismiss: () => void }) {
+  const meta = META[item.tool] ?? { icon: '🛠️', title: item.tool.replace(/_/g, ' ') }
+  const callId = item.kind === 'tool' ? item.callId : item.id.replace(/^pending-/, '')
+  const jobId = item.kind === 'tool' && item.tool === 'research' ? text(item.result?.job_id) : undefined
+  const { job } = useResearchJob(uid, jobId)
+
+  let busy = item.kind === 'pending'
+  let failed = item.kind === 'tool' && !item.ok
+  let title = item.kind === 'pending' ? (PENDING[item.tool] ?? `Working on ${meta.title.toLowerCase()}…`) : failed ? `${meta.title} didn’t go through` : meta.title
+  let detail: string | undefined
+  if (item.kind === 'tool' && item.ok) {
+    const r = item.result ?? {}
+    detail = text(r.title) ?? text(r.name) ?? text(r.subject) ?? text(r.text) ?? text(r.to)
+  }
+  if (item.kind === 'tool' && !item.ok) detail = item.error
+  if (jobId) {
+    const step = job?.plan.find((p) => p.status === 'doing') ?? [...(job?.plan ?? [])].reverse().find((p) => p.status === 'done')
+    busy = !job || job.status === 'running'
+    failed = job?.status === 'failed' || job?.status === 'cancelled'
+    title = busy ? 'Researching…' : failed ? 'Research didn’t finish' : `Research done${job?.products.length ? ` · ${job.products.length} products` : ''}`
+    detail = busy ? (step?.text ?? job?.task) : (job?.task ?? text(item.kind === 'tool' ? item.result?.task : undefined))
+  }
+
+  return (
+    <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-black/55 text-left shadow-2xl backdrop-blur-xl">
+      <div className="flex items-start gap-3 p-3">
+        <button onClick={() => onOpen(callId)} className="flex min-w-0 flex-1 items-start gap-3 text-left" aria-label={`${title}. Open in chat`}>
+          <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-lg ${failed ? 'bg-red-500/25' : 'bg-brand-500/25'}`}>
+            {busy ? <span className="size-4 animate-spin rounded-full border-2 border-brand-100 border-t-transparent" /> : failed ? '✗' : meta.icon}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">{title}</span>
+            {detail && <span className="mt-0.5 line-clamp-2 block text-xs text-white/75">{detail}</span>}
+            <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-brand-100">
+              {busy ? 'Watch it in the chat' : 'See it in the chat'} →
+            </span>
+          </span>
+        </button>
+        <button onClick={onDismiss} aria-label="Hide" className="-m-1 grid size-7 shrink-0 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+    </div>
   )
 }

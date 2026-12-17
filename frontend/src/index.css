@@ -2,6 +2,14 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Aso-oke gold: a warm accent next to Naija green. */
+  --color-gold-300: #f8d27a;
+  --color-gold-400: #f2b93b;
+  --color-gold-500: #d99a12;
+  /* Night ink with a green cast, for the dark theme. */
+  --color-ink-900: #0b1512;
+  --color-ink-950: #050b09;
   --color-brand-50: #ecfdf3;
   --color-brand-100: #d1fadf;
   --color-brand-500: #12a05c;
@@ -22,7 +30,92 @@
 .pulse-ring { animation: pulse-ring 1.4s ease-out infinite; }
 
 html { color-scheme: light dark; }
-body { @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100; }
+body { @apply text-stone-900 antialiased dark:text-stone-100; }
+
+/* ---------- Sabi look: futuristic Naija ----------
+   Emerald glow + gold thread over a faint adire-style lattice. Light and dark both. */
+:root {
+  --sabi-bg: #f4f7f3;
+  --sabi-glow-1: rgb(18 160 92 / 0.16);
+  --sabi-glow-2: rgb(242 185 59 / 0.12);
+  --sabi-pattern: rgb(15 122 74 / 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sabi-bg: #050b09;
+    --sabi-glow-1: rgb(18 160 92 / 0.22);
+    --sabi-glow-2: rgb(242 185 59 / 0.10);
+    --sabi-pattern: rgb(255 255 255 / 0.035);
+  }
+}
+body {
+  background-color: var(--sabi-bg);
+  background-image:
+    radial-gradient(60rem 30rem at 85% -10%, var(--sabi-glow-1), transparent 60%),
+    radial-gradient(40rem 26rem at -10% 110%, var(--sabi-glow-2), transparent 60%);
+  background-attachment: fixed;
+}
+/* Adire-style lattice: a tinted layer cut out by an SVG mask, so one shape works in light and dark. */
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background-color: var(--sabi-pattern);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2'%3E%3Cpath d='M24 4l20 20-20 20L4 24z'/%3E%3Ccircle cx='24' cy='24' r='3'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 48px 48px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2'%3E%3Cpath d='M24 4l20 20-20 20L4 24z'/%3E%3Ccircle cx='24' cy='24' r='3'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 48px 48px;
+}
+
+.font-display { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+/* Frosted panels (header, composer, sidebar, overlays). */
+.glass {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+@media (prefers-color-scheme: dark) { .glass { background: rgb(11 21 18 / 0.72); } }
+/* The phone drawer covers the chat, so it's solid rather than see-through. */
+@media (max-width: 1023px) {
+  aside.glass { background: rgb(244 247 243 / 0.97); }
+}
+@media (max-width: 1023px) and (prefers-color-scheme: dark) {
+  aside.glass { background: rgb(8 16 13 / 0.97); }
+}
+
+/* Primary actions and the user's bubble. */
+.brand-grad { background-image: linear-gradient(135deg, #0b5e39 0%, #0f7a4a 40%, #14a463 100%); color: #fff; }
+.brand-grad:hover { filter: brightness(1.08); }
+.glow { box-shadow: 0 0 0 1px rgb(18 160 92 / 0.25), 0 8px 30px -8px rgb(18 160 92 / 0.45); }
+.text-grad {
+  background-image: linear-gradient(100deg, #0f7a4a 0%, #14a463 45%, #d99a12 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  .text-grad { background-image: linear-gradient(100deg, #34d399 0%, #6ee7b7 45%, #f2b93b 100%); }
+}
+
+/* The Sabi orb: a slowly turning green and gold core, for the hero, empty chat and calls. */
+.orb {
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, #0f7a4a, #14a463, #f2b93b, #0b5e39, #34d399, #0f7a4a);
+  filter: saturate(115%);
+  animation: orb-spin 9s linear infinite;
+  box-shadow: 0 0 60px -6px rgb(18 160 92 / 0.6), inset 0 0 24px rgb(0 0 0 / 0.25);
+}
+.orb::after {
+  content: ""; position: absolute; inset: 18%; border-radius: inherit;
+  background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0) 60%);
+  mix-blend-mode: soft-light;
+}
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
+/* Phones: the page itself never scrolls sideways. Wide things (tables, tab bars, carousels)
+   scroll inside their own box instead. */
+html, body { overflow-x: clip; max-width: 100%; }
+/* Long links and words wrap instead of widening their card. */
+main p, main li { overflow-wrap: anywhere; }
+/* Table cells keep whole words; a wide table scrolls inside its own box instead. */
+main td, main th { overflow-wrap: normal; word-break: normal; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* Tailwind v4 resets buttons to the default arrow; clickable things should show a hand. */
 @layer base {

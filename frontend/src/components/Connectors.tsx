@@ -42,11 +42,11 @@ export function Connectors() {
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Connectors</h1>
+      <h1 className="font-display text-2xl font-semibold sm:text-3xl">Connectors</h1>
       <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">Link Sabi to the apps you use, so e fit do more for you.</p>
       {error && <p className="mt-4 text-sm text-red-600">Couldn’t load connectors: {error}</p>}
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Card
           icon={<GoogleG className="size-5" />}
           title="Google Workspace"
@@ -182,7 +182,7 @@ function Card({ icon, title, blurb, detail, state, action }: {
 }) {
   const badge = BADGE[state]
   return (
-    <div className={`flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 ${state === 'soon' ? 'opacity-75' : ''}`}>
+    <div className={`flex min-w-0 flex-col gap-3 rounded-2xl border border-stone-200 bg-white/80 p-4 dark:border-white/10 dark:bg-ink-900/70 ${state === 'soon' ? 'opacity-75' : ''}`}>
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100 dark:bg-stone-800">{icon}</span>
         <div className="min-w-0 flex-1">
@@ -194,7 +194,7 @@ function Card({ icon, title, blurb, detail, state, action }: {
         </div>
       </div>
       {(detail || action) && (
-        <div className="flex items-center gap-3 border-t border-stone-100 pt-3 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+        <div className="flex items-center gap-3 border-t border-stone-100 pt-3 text-xs text-stone-500 dark:border-white/10 dark:text-stone-400">
           <span className="min-w-0 flex-1 truncate">{state === 'loading' ? 'Checking…' : detail}</span>
           {action}
         </div>

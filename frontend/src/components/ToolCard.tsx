@@ -6,7 +6,7 @@ import { ResearchCard } from './ResearchCard'
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
-const META: Record<string, { icon: string; title: string }> = {
+export const META: Record<string, { icon: string; title: string }> = {
   save_note: { icon: '📝', title: 'Saved to Library' },
   list_notes: { icon: '📒', title: 'Checked notes' },
   track_application: { icon: '💼', title: 'Application tracked' },
@@ -270,7 +270,7 @@ export const PENDING: Record<string, string> = {
 export function PendingToolCard({ tool }: { tool: string }) {
   const meta = META[tool] ?? { icon: '🛠️', title: tool.replace(/_/g, ' ') }
   return (
-    <div role="status" className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900">
+    <div role="status" className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-stone-200 bg-white/80 px-4 py-3 text-sm shadow-sm dark:border-white/10 dark:bg-ink-900/70">
       <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
       <span className="flex-1 font-medium">{PENDING[tool] ?? `Working on ${meta.title.toLowerCase()}…`}</span>
       <span className="text-base leading-none">{meta.icon}</span>
@@ -289,7 +289,7 @@ export function ToolCard({ item }: { item: ToolItem }) {
         {...(needsGoogle ? { role: 'button', tabIndex: 0, onClick: () => void connect.connect(), onKeyDown: (e: React.KeyboardEvent) => e.key === 'Enter' && void connect.connect() } : {})}
         className={`w-full max-w-sm rounded-2xl border px-4 py-3 text-sm ${
           needsGoogle
-            ? 'cursor-pointer border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-sm dark:border-stone-800 dark:bg-stone-900'
+            ? 'cursor-pointer border-stone-200 bg-white/80 transition hover:border-stone-300 hover:shadow-sm dark:border-white/10 dark:bg-ink-900/70'
             : 'border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40'
         }`}
       >
@@ -312,7 +312,7 @@ export function ToolCard({ item }: { item: ToolItem }) {
       {item.result ? <Body tool={item.tool} r={item.result} /> : <p className="text-xs text-stone-400">Done.</p>}
     </>
   )
-  const cls = 'w-full max-w-sm rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-stone-800 dark:bg-stone-900'
+  const cls = 'w-full max-w-sm rounded-2xl border border-stone-200 bg-white/80 px-4 py-3 text-sm shadow-sm dark:border-white/10 dark:bg-ink-900/70'
   // The whole card is the link when there's something to open (doc, sheet, slides, event, digest).
   return href ? (
     <a href={href} target="_blank" rel="noreferrer" className={`group block ${cls} transition hover:border-stone-300 hover:shadow-md dark:hover:border-stone-700`}>

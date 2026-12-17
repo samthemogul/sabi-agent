@@ -30,11 +30,11 @@ export function ActivityLog({ activity }: { activity: Activity[] }) {
                 a.success ? '' : 'bg-red-50 dark:bg-red-950/40'
               }`}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <span className={a.success ? 'text-brand-600' : 'text-red-600'} aria-label={a.success ? 'success' : 'failed'}>
                   {a.success ? '✓' : '✗'}
                 </span>
-                <span className="font-semibold text-stone-800 dark:text-stone-100">{a.tool}</span>
+                <span className="min-w-0 truncate font-semibold text-stone-800 dark:text-stone-100">{a.tool}</span>
                 <span className="rounded bg-stone-100 px-1.5 py-px text-[10px] text-stone-500 dark:bg-stone-800 dark:text-stone-400">
                   {SOURCE_LABEL[a.source] ?? a.source}
                 </span>
@@ -44,7 +44,7 @@ export function ActivityLog({ activity }: { activity: Activity[] }) {
                 </span>
               </div>
               <p className="mt-0.5 break-all pl-5 text-stone-500 dark:text-stone-400">{a.inputSummary}</p>
-              {a.error && <p className="mt-0.5 pl-5 text-red-600 dark:text-red-400">{a.error}</p>}
+              {a.error && <p className="mt-0.5 break-all pl-5 text-red-600 dark:text-red-400">{a.error}</p>}
             </li>
           ))}
         </ol>

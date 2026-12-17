@@ -18,7 +18,7 @@ const components: Components = {
     </a>
   ),
   blockquote: ({ children }) => <blockquote className="my-2 border-l-2 border-stone-300 pl-3 text-stone-600 dark:border-stone-700 dark:text-stone-300">{children}</blockquote>,
-  hr: () => <hr className="my-3 border-stone-200 dark:border-stone-800" />,
+  hr: () => <hr className="my-3 border-stone-200 dark:border-white/10" />,
   code: ({ className, children }) =>
     className ? (
       <code className={`${className} text-[13px]`}>{children}</code>
@@ -27,12 +27,12 @@ const components: Components = {
     ),
   pre: ({ children }) => <pre className="my-2 overflow-x-auto rounded-xl bg-stone-100 p-3 dark:bg-stone-800">{children}</pre>,
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto">
-      <table className="w-full border-collapse text-left text-[13px]">{children}</table>
+    <div data-scroll-x className="my-2 overflow-x-auto">
+      <table className="w-max min-w-full border-collapse text-left text-[13px]">{children}</table>
     </div>
   ),
-  th: ({ children }) => <th className="border-b border-stone-200 px-2 py-1.5 font-semibold dark:border-stone-700">{children}</th>,
-  td: ({ children }) => <td className="border-b border-stone-100 px-2 py-1.5 align-top dark:border-stone-800">{children}</td>,
+  th: ({ children }) => <th className="min-w-[5.5rem] max-w-[16rem] border-b border-stone-200 px-2 py-1.5 font-semibold dark:border-stone-700">{children}</th>,
+  td: ({ children }) => <td className="min-w-[5.5rem] max-w-[16rem] border-b border-stone-100 px-2 py-1.5 align-top dark:border-white/10">{children}</td>,
 }
 
 export function Markdown({ text }: { text: string }) {

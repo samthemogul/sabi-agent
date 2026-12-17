@@ -52,7 +52,7 @@ export function InstallCard() {
   }
 
   return (
-    <div className="m-2 rounded-2xl border border-stone-200 bg-white p-3 text-sm dark:border-stone-800 dark:bg-stone-900">
+    <div className="m-2 rounded-2xl border border-stone-200 bg-white/80 p-3 text-sm dark:border-white/10 dark:bg-ink-900/70">
       <div className="flex items-start gap-3">
         <img src="/pwa-192.png" alt="" className="size-9 rounded-xl" />
         <div className="min-w-0 flex-1">

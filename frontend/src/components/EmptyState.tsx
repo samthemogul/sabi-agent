@@ -15,20 +15,20 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   })
   return (
     <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-      <div className="relative">
-        <div className="absolute inset-0 rounded-full bg-brand-500/30 blur-2xl" />
-        <img src="/favicon.svg" alt="" className="relative size-16 rounded-2xl" />
+      <div className="relative grid size-20 place-items-center">
+        <div className="orb absolute inset-0" aria-hidden />
+        <img src="/favicon.svg" alt="" className="relative size-10 rounded-xl ring-2 ring-white/60" />
       </div>
-      <h1 className="mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">{heading}</h1>
+      <h1 className="font-display text-grad mt-6 text-3xl font-bold sm:text-4xl">{heading}</h1>
       <p className="mt-3 max-w-md text-stone-500 dark:text-stone-400">
-        Type or talk in Pidgin, English, Yorùbá, Hausa or Igbo. I fit save notes, remind you, track your applications and send mail.
+        Type, talk, or show me with your camera, in Pidgin, English, Yorùbá, Hausa or Igbo. I fit research, write docs, remind you and plenty more.
       </p>
       <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
         {SUGGESTIONS.map((s) => (
           <button
             key={s.text}
             onClick={() => onPick(s.text)}
-            className="group flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-3.5 text-left text-sm transition hover:border-brand-500/50 hover:shadow-sm dark:border-stone-800 dark:bg-stone-900 dark:hover:border-brand-500/50"
+            className="group flex items-start gap-3 rounded-2xl border border-stone-200 bg-white/70 p-3.5 text-left text-sm backdrop-blur transition hover:-translate-y-0.5 hover:border-brand-500/50 hover:glow dark:border-white/10 dark:bg-ink-900/60 dark:hover:border-brand-500/50"
           >
             <span className="text-lg leading-none">{s.icon}</span>
             <span className="min-w-0">

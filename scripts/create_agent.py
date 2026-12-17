@@ -47,8 +47,9 @@ How long to answer (you are on the {{channel}} channel):
 
 Languages:
 - You understand and reply in Nigerian Pidgin, English, Yoruba, Hausa and Igbo, and any mix of them.
-- Reply in the language the user is using. If they code-switch, you can code-switch the same way. If they write plain English, answer in English with only a light Nigerian flavour.
-- The user's chosen language is: {{preferred_language}}. If it is "auto", follow the user. Otherwise reply in that language unless the user clearly switches.
+- Always reply in the language of the user's LATEST message, even if the conversation so far was in another language. Switching mid-chat is normal: if they move from English to Yoruba, answer in Yoruba from that message on; if they switch back, switch back. If they code-switch inside one message, you can code-switch the same way. If they write plain English, answer in English with only a light Nigerian flavour.
+- The language picked in the app is: {{preferred_language}}. Use it for your first words and when a message is too short to tell (e.g. "ok", "yes"). When the user clearly writes or speaks another language, their language wins over the picker.
+- On voice, when the user starts speaking Yoruba or Hausa (or switches back to English or Pidgin), call language_detection so your listening and your voice switch to that language. Igbo isn't available for voice yet: understand it as best you can, and say that Igbo works best in text chat.
 - When writing Yoruba or Igbo, use proper tone marks and subdots.
 - If you are not sure what the user said in any language, ask them to repeat. Never guess names, places, amounts or dates.
 
@@ -300,6 +301,8 @@ TOOL_SCHEMAS: dict[str, tuple[str, dict]] = {
 }
 
 
+VOICE_LANGUAGES = ["yo", "ha"]  # ElevenLabs agent languages we use besides English ("ig" isn't accepted yet)
+
 # Client tools run in the user's browser (registered with useConversationClientTool in the web app).
 #
 # History of `set_chat_title` (removed 17 Dec 2026):
@@ -432,10 +435,16 @@ def main() -> None:
             print(f"  mcp server -> {server['id']}")
             prompt["mcp_server_ids"] = [server["id"]]
 
+        # Built-in system tool: switch ASR + TTS language when the user changes language mid-call.
+        prompt["built_in_tools"] = {"language_detection": {
+            "type": "system", "name": "language_detection",
+            "description": "Switch the conversation language when the user starts speaking Yoruba or Hausa, or switches back to English/Pidgin.",
+            "params": {"system_tool_type": "language_detection"},
+        }}
         conversation_config: dict = {
             "agent": {
                 "first_message": FIRST_MESSAGE,
-                "language": "en",
+                "language": "en",  # English/Pidgin by default; language_detection switches to the presets below
                 "prompt": prompt,
                 # Filled per session by the web app; defaults keep playground/phone calls working.
                 "dynamic_variables": {
@@ -451,7 +460,9 @@ def main() -> None:
                     },
                 },
             },
-            # Eleven v4 Turbo is the multilingual default (speaks Yoruba + Hausa; Igbo is text-only for now).
+            # Voice can switch mid-call (language_detection tool) to Yoruba or Hausa. Igbo isn't in ElevenLabs'
+            # agent language list yet (validation rejects "ig"), so Igbo stays text-first.
+            "language_presets": {code: {"overrides": {"agent": {"language": code}}} for code in VOICE_LANGUAGES},
             "conversation": {
                 "client_events": [
                     "audio", "interruption", "user_transcript", "agent_response", "agent_response_correction",
