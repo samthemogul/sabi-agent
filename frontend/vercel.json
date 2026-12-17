@@ -3,15 +3,15 @@
   "rewrites": [
     {
       "source": "/c/:id",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/library",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/connectors",
-      "destination": "/index.html"
+      "destination": "/"
     }
   ],
   "headers": [
