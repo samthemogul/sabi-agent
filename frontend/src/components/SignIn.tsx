@@ -1,6 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
 
+/** A helpful message for the failures we know, always with the code so a report can be traced. */
+function describeError(e: unknown): string {
+  const { code, message } = e as { code?: string; message?: string }
+  const help: Record<string, string> = {
+    'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.',
+    'auth/popup-closed-by-user': 'The Google window closed before sign-in finished. Try again?',
+    'auth/unauthorized-domain': `Sign-in isn’t allowed from ${window.location.hostname}.`,
+    'auth/network-request-failed': 'Couldn’t reach Google. Check your network or ad blocker, then try again.',
+    'auth/operation-not-supported-in-this-environment': 'This browser can’t do Google sign-in. Open Sabi in Chrome or Safari.',
+    'auth/web-storage-unsupported': 'Your browser is blocking storage. Allow cookies for this site, then try again.',
+  }
+  const text = (code && help[code]) || 'Sign-in didn’t work. Try again?'
+  return `${text} (${code ?? message ?? 'unknown error'})`
+}
+
 export function SignIn({ onIntent }: { onIntent?: () => void }) {
   const { signIn } = useAuth()
   const [busy, setBusy] = useState(false)
@@ -28,8 +43,8 @@ export function SignIn({ onIntent }: { onIntent?: () => void }) {
     try {
       await signIn()
     } catch (e) {
-      const msg = (e as Error).message
-      if (!msg.includes('popup-closed')) setError('Sign-in didn’t work. Try again?')
+      console.error('Google sign-in failed', e)
+      setError(describeError(e))
     } finally {
       setBusy(false)
     }
